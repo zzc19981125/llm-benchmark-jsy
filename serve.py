@@ -3,7 +3,7 @@
 """
 星流 LLM 验收工具 · 本地代理 + 静态服务
 - GET /healthz  →  存活探测 {ok:true}（浏览器插件与 popup 用它判断本地后端是否在跑）
-- GET /  →  默认返回 index.html，没有则回退 multitool.html（同源，浏览器无跨域问题）
+- GET /  →  默认返回 llmabacus.html（LLM 验收对比页），没有则回退 multitool.html（同源，浏览器无跨域问题）
 - GET /<file>  →  返回静态文件（extension/pages/——
   多工具页与 LLM 验收页，本服务同时托管以便不开扩展时使用）
 - POST /proxy  {url, method, headers, body, proxy}  →  转发到真实 LLM Endpoint，返回 {ok,status,body,headers}
@@ -16,7 +16,7 @@
   path 指定（如 /tmp/mytest）则写到该目录；path 留空写系统临时目录并在 ttl 秒（默认 600）后自动删除。
 用法（在本文件所在目录运行）：
     python serve.py
-  然后浏览器开 http://127.0.0.1:8000/   （会自动打开 multitool.html）
+  然后浏览器开 http://127.0.0.1:8000/   （会自动打开 llmabacus.html）
   分发为单文件二进制（免装 Python）：sh build.sh  →  dist/starflow-backend
 """
 import os, sys, json, ssl, time, shutil, tempfile, threading, platform, subprocess, tarfile, zipfile, urllib.request, urllib.error, urllib.parse
@@ -72,7 +72,7 @@ CTYPES = {
 
 
 def default_page():
-    for name in ("index.html", "multitool.html", "prototype-multitool.html"):
+    for name in ("index.html", "llmabacus.html", "multitool.html", "prototype-llmabacus.html"):
         for d in STATIC_DIRS:
             if os.path.isfile( os.path.join( d, name ) ):
                 return "/" + name

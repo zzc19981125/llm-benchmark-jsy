@@ -61,8 +61,9 @@ def main():
             raise RuntimeError(f"unexpected health payload: {health}")
 
         for path, marker in (
-            ("/multitool.html", "<title>星流多工具测试</title>"),
+            ("/", "<title>LLM 验收对比</title>"),
             ("/llmabacus.html", "<title>LLM 验收对比</title>"),
+            ("/multitool.html", "<title>星流多工具测试</title>"),
         ):
             status, body = fetch(path)
             if status != 200 or marker not in body:

@@ -19,7 +19,7 @@
   然后浏览器开 http://127.0.0.1:8000/   （会自动打开 llmabacus.html）
   分发为单文件二进制（免装 Python）：sh build.sh  →  dist/starflow-backend
 """
-import os, sys, json, ssl, time, shutil, tempfile, threading, platform, subprocess, tarfile, zipfile, urllib.request, urllib.error, urllib.parse
+import os, sys, io,json, ssl, time, shutil, tempfile, threading, platform, subprocess, tarfile, zipfile, urllib.request, urllib.error, urllib.parse
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 
 # Windows 控制台默认 cp1252，编码不了中文会崩溃（PyInstaller 打包后无 PYTHONIOENCODING），强制 UTF-8
@@ -61,6 +61,66 @@ ROOT = os.path.dirname( os.path.abspath( __file__ ) ) if not getattr( sys, "froz
 STATIC_DIRS = _static_dirs( )
 PORT = 8000
 TIMEOUT = 180  # 思考类请求可能较慢
+
+# ============ .env：原厂 API Key 由服务端读取 ============
+# 原厂（DeepSeek / Kimi / 智谱 / MiniMax / MiMo）Key 改为服务端 .env 注入；
+# 星流网关（kspmas / global-kspmas）不在映射内，Key 仍由前端输入，行为不变。
+VENDOR_KEY_ENV = {
+    "api.deepseek.com":   "DEEPSEEK_API_KEY",
+    "api.kimi.com":       "KIMI_API_KEY",
+    "open.bigmodel.cn":   "ZHIPU_API_KEY",
+    "api.minimaxi.com":   "MINIMAX_API_KEY",
+    "api.xiaomimimo.com": "MIMO_API_KEY",
+}
+
+
+def _load_dotenv( ):
+    """ .env 解析（无第三方依赖）：支持 KEY=VALUE / # 注释 / 引号 / export 前缀。
+    不覆盖进程中已存在的环境变量。依次在 cwd、脚本目录、可执行文件目录查找，命中第一个即止。"""
+    cands = [ os.path.join( os.getcwd( ), ".env" ) ]
+    try:
+        cands.append( os.path.join( ROOT, ".env" ) )
+    except Exception:
+        pass
+    if getattr( sys, "executable", None ):
+        cands.append( os.path.join( os.path.dirname( os.path.abspath( sys.executable ) ), ".env" ) )
+    for fp in cands:
+        if not os.path.isfile( fp ):
+            continue
+        try:
+            with io.open( fp, "r", encoding="utf-8-sig" ) as f:
+                for line in f:
+                    line = line.strip( )
+                    if not line or line.startswith( "#" ):
+                        continue
+                    if line.startswith( "export " ):
+                        line = line[ 7: ].strip( )
+                    if "=" not in line:
+                        continue
+                    k, v = line.split( "=", 1 )
+                    k = k.strip( )
+                    v = v.strip( )
+                    if len( v ) >= 2 and v[ 0 ] == v[ -1 ] and v[ 0 ] in "\"'":
+                        v = v[ 1:-1 ]
+                    if k and v and k not in os.environ:
+                        os.environ[ k ] = v
+        except Exception:
+            pass
+        return
+
+
+def vendor_env_for( url ):
+    """URL 命中原厂域名时返回对应 .env 变量名，否则 None（星流等保持原样）。"""
+    try:
+        host = ( urllib.parse.urlsplit( url ).hostname or "" ).lower( )
+    except Exception:
+        return None
+    for dom, env_name in VENDOR_KEY_ENV.items( ):
+        if host == dom or host.endswith( "." + dom ):
+            return env_name
+    return None
+
+_load_dotenv( )
 
 CTYPES = {
     ".html": "text/html; charset=utf-8",
@@ -1068,6 +1128,19 @@ class Handler( BaseHTTPRequestHandler ):
         if not url:
             self._send_json( 400, { "error": "no url" } )
             return
+        # 原厂 Key 由服务端 .env 注入；前端已传则不覆盖(星流)
+        _venv = vendor_env_for( url )
+        if _venv:
+            _kv = os.environ.get( _venv, "" ).strip( )
+            if _kv:
+                _low = { str( k ).lower( ) for k in headers.keys( ) }
+                _has = "authorization" in _low or "x-api-key" in _low
+                _p = ( urllib.parse.urlsplit( url ).path or "" ).rstrip( "/" )
+                if not _has:
+                    if _p.endswith( "/messages" ):
+                        headers[ "x-api-key" ] = _kv
+                    else:
+                        headers[ "Authorization" ] = "Bearer " + _kv
         try:
             data = body.encode( "utf-8" ) if isinstance( body, str ) else (None if body is None else json.dumps( body ).encode( ))
             r = urllib.request.Request( url, data=data, method=method )

@@ -179,13 +179,18 @@ $$('.tab,.foot-links [data-go]').forEach(t => t.onclick = () => switchTab(t.data
 // ============ 通道管理 ============
 let channels = [];
 
+// 只有星流网关的 Key 由前端填写；原厂 Key 由服务端 .env 注入
+function isStarflow(base) {
+    return /kspmas\.ksyun\.com/i.test(base || '');
+}
+
 function saveCh() {
     try {
         localStorage.setItem('lla2_ch', JSON.stringify(channels.map(c => ({
             name: c.name,
             proto: c.proto,
             base: c.base,
-            key: c.key,
+            key: isStarflow(c.base) ? c.key : '',
             headers: c.headers,
             model: c.model,
             modelId: c.modelId,
@@ -252,10 +257,10 @@ function renderCh() {
         d.innerHTML = `<div class="ch-row-h"><b>${esc(c.name)}</b><div style="display:flex;gap:5px"><button class="btn ghost sm" data-up>↑</button><button class="btn ghost sm" data-rm>删</button></div></div>
       <div class="ch-field">
         <div class="field"><label>模型</label><select data-m></select></div>
-        <div class="field"><label>协议</label><select data-pr><option value="openai">openai</option><option value="anthropic">anthropic</option></select></div>
+        <div class="field"><label>协议</label><select data-pr><option value="openai">openai</option><option value="anthropic">anthropic</option><option value="responses">responses</option></select></div>
         <div class="field"><label>模型ID</label><input data-mid value="${esc(c.modelId || '')}" placeholder="${esc(c.model || '')}"></div>
         <div class="field"><label>Base URL</label><input data-base value="${esc(c.base || '')}" placeholder="https://..."></div>
-        <div class="field"><label>API Key</label><div style="display:flex;gap:4px"><input type="password" data-key value="${esc(c.key || '')}"><button class="btn ghost sm" data-tg>显</button></div></div>
+        ${isStarflow(c.base) ? '<div class="field"><label>API Key</label><div style="display:flex;gap:4px"><input type="password" data-key value="' + esc(c.key || '') + '"><button class="btn ghost sm" data-tg>显</button></div></div>' : ''}
         <div class="field"><label>Headers</label><input data-hdr value="${esc(c.headers || '')}"></div>
       </div>`;
         const ms = d.querySelector('[data-m]');
@@ -296,7 +301,8 @@ function renderCh() {
             c.base = e.target.value;
             saveCh();
         };
-        d.querySelector('[data-key]').oninput = e => {
+        const keyEl = d.querySelector('[data-key]');
+        if (keyEl) keyEl.oninput = e => {
             c.key = e.target.value;
             saveCh();
         };
@@ -304,7 +310,8 @@ function renderCh() {
             c.headers = e.target.value;
             saveCh();
         };
-        d.querySelector('[data-tg]').onclick = () => {
+        const tgEl = d.querySelector('[data-tg]');
+        if (tgEl) tgEl.onclick = () => {
             const i = d.querySelector('[data-key]');
             i.type = i.type === 'password' ? 'text' : 'password';
         };
@@ -450,11 +457,61 @@ function outCell(p) {
         return `<div class="out-meta"><span class="oh">状态</span> ${resBadge(p.status)} ${p.elapsed ? p.elapsed + 'ms' : ''} ${note}</div><div class="out-empty">模拟模式或无实际输出</div>`;
     }
     let h = `<div class="out-meta"><span class="oh">HTTP</span> ${o.http} <span class="oh">耗时</span> ${p.elapsed || 0}ms ${p.note ? ('· ' + esc(p.note)) : ''}</div>`;
+    if (o.usage) h += `<div class="out-row"><span class="oh">usage</span><pre class="out-pre">in=${o.usage.input} out=${o.usage.output} cached=${o.usage.cached} total=${o.usage.total}</pre></div>`;
     if (o.content) h += `<div class="out-row"><span class="oh">content</span><pre class="out-pre">${esc(o.content)}</pre></div>`;
     if (o.reasoning) h += `<div class="out-row"><span class="oh">reasoning</span><pre class="out-pre">${esc(o.reasoning)}</pre></div>`;
     if (o.toolCalls && o.toolCalls.length) h += `<div class="out-row"><span class="oh">tool_calls</span><pre class="out-pre">${esc(JSON.stringify(o.toolCalls, null, 2).slice(0, 400))}</pre></div>`;
     if (o.text && !o.content && !o.reasoning) h += `<div class="out-row"><span class="oh">原始响应</span><pre class="out-pre">${esc(o.text)}</pre></div>`;
     return h;
+}
+
+function fmtNum(n) {
+    n = Number(n) || 0;
+    return n >= 1000 ? (Math.round(n / 100) / 10) + 'K' : String(n);
+}
+
+// ============ Token 用量对比 ============
+function renderUsage() {
+    const box = $("#usageBox");
+    if (!box) return;
+    const run = SIM_RUNS[0];
+    if (!run || !run.results) {
+        box.innerHTML = '<div class="empty">启动验收后此处显示各路 Token 用量</div>';
+        return;
+    }
+    const chs = run.channels;
+    const agg = chs.map(() => ({input: 0, output: 0, cached: 0, total: 0, cases: 0}));
+    let hasAny = false;
+    run.results.forEach(r => {
+        (r.perChannel || []).forEach((p, ci) => {
+            const u = p && p.out && p.out.usage;
+            if (!u) return;
+            hasAny = true;
+            agg[ci].input += u.input || 0;
+            agg[ci].output += u.output || 0;
+            agg[ci].cached += u.cached || 0;
+            agg[ci].total += u.total || 0;
+            agg[ci].cases += 1;
+        });
+    });
+    if (!hasAny) {
+        box.innerHTML = '<div class="empty">本次运行未采到 usage（模拟模式，或响应体无 usage 字段）</div>';
+        return;
+    }
+    let h = '<div class="tbl-wrap"><table class="tbl"><thead><tr><th>通道</th><th class="t-center">输入</th><th class="t-center">输出</th><th class="t-center">缓存命中</th><th class="t-center">合计</th><th class="t-center">缓存命中率</th><th class="t-center">用例数</th></tr></thead><tbody>';
+    chs.forEach((ch, ci) => {
+        const a = agg[ci];
+        const rate = a.input > 0 ? (a.cached / a.input * 100) : 0;
+        h += `<tr><td class="c-case"><span class="nm">${esc(ch.model.name)}</span><span class="id">${esc(ch.modelId || ch.model.id || '')}</span></td>
+            <td class="c-ch-cell">${fmtNum(a.input)}</td>
+            <td class="c-ch-cell">${fmtNum(a.output)}</td>
+            <td class="c-ch-cell">${fmtNum(a.cached)}</td>
+            <td class="c-ch-cell"><b>${fmtNum(a.total)}</b></td>
+            <td class="c-ch-cell">${rate.toFixed(1)}%</td>
+            <td class="c-ch-cell">${a.cases}</td></tr>`;
+    });
+    h += '</tbody></table></div>';
+    box.innerHTML = h;
 }
 
 function renderCmp() {
@@ -468,6 +525,7 @@ function renderCmp() {
     if (!run) {
         box.innerHTML = '<div class="empty">启动验收后此处显示多路并排对比</div>';
         $("#cmpCnt").textContent = '';
+        renderUsage();    
         return;
     }
     $("#cmpCnt").textContent = run.channels.length + ' 路';
@@ -526,6 +584,7 @@ function renderCmp() {
             if (btn) btn.textContent = '收起';
         }
     });
+    renderUsage();    
 }
 
 // ============ 官网基线 ============
@@ -652,7 +711,7 @@ $("#launchBtn").onclick = async () => {
             $("#launchNote").textContent = '缺 Base URL';
             return;
         }
-        if (!c.key) {
+        if (isStarflow(c.base) && !c.key) {
             $("#launchNote").textContent = '缺 API Key';
             return;
         }
@@ -715,9 +774,26 @@ function maxTokField(m) {
     return 'max_tokens';
 }
 
+function toResponsesBody(body) {
+    const nb = Object.assign({}, body);
+    if (Array.isArray(nb.messages)) {
+        const sys = nb.messages.filter(function (x) { return x.role === 'system'; })
+            .map(function (x) { return String(x.content || ''); }).join('\n');
+        if (sys) nb.instructions = nb.instructions ? (nb.instructions + '\n' + sys) : sys;
+        nb.input = nb.messages.filter(function (x) { return x.role !== 'system'; })
+            .map(function (x) { return {role: x.role === 'assistant' ? 'assistant' : 'user', content: x.content}; });
+        delete nb.messages;
+    }
+    if (nb.max_tokens != null) { nb.max_output_tokens = nb.max_tokens; delete nb.max_tokens; }
+    if (nb.max_completion_tokens != null) { nb.max_output_tokens = nb.max_completion_tokens; delete nb.max_completion_tokens; }
+    delete nb.stream_options;
+    return nb;
+}
+
 // 按模型转换 max_tokens 字段（MiMo / o 系列）
 function buildBody(m, body, proto) {
     if (proto === 'anthropic') return body;
+    if (proto === 'responses') return toResponsesBody(body);
     const f = maxTokField(m);
     if (f === 'max_completion_tokens' && body.max_tokens != null) {
         body.max_completion_tokens = body.max_tokens;
@@ -731,6 +807,11 @@ function chatUrl(base, proto) {
     proto = proto || 'openai';
     let b = (base || "").trim().replace(/\/$/, "");
     if (!b) return "";
+    if (proto === 'responses') {
+        if (/\/v1\/responses$/.test(b)) return b;
+        if (/\/v1$/.test(b)) return b + "/responses";
+        return b + "/v1/responses";
+    }    
     if (proto === 'anthropic') {
         if (/\/v1\/messages$/.test(b)) return b;
         if (/\/v1$/.test(b)) return b + "/messages";
@@ -799,6 +880,11 @@ function pickContent(j, proto) {
     proto = proto || 'openai';
     try {
         if (proto === 'anthropic') return (j.content || []).filter(b => b.type === 'text').map(b => b.text || '').join('');
+        if (proto === 'responses') {
+            const out = j.output || [];
+            const msgs = out.filter(b => b.type === 'message');
+            return msgs.map(m => (m.content || []).filter(c => c.type === 'output_text').map(c => c.text || '').join('')).join('');
+        }
         return j.choices[0].message.content || "";
     } catch (e) {
         return "";
@@ -809,6 +895,10 @@ function pickReasoning(j, proto) {
     proto = proto || 'openai';
     try {
         if (proto === 'anthropic') return (j.content || []).filter(b => b.type === 'thinking').map(b => b.thinking || '').join('');
+        if (proto === 'responses') {
+            const rs = (j.output || []).filter(b => b.type === 'reasoning');
+            return rs.map(r => (r.summary || []).map(sp => sp.text || '').join('')).join('');
+        }
         return j.choices[0].message.reasoning_content || j.choices[0].message.reasoning || "";
     } catch (e) {
         return "";
@@ -819,7 +909,40 @@ function pickToolCalls(j, proto) {
     proto = proto || 'openai';
     try {
         if (proto === 'anthropic') return (j.content || []).filter(b => b.type === 'tool_use') || null;
+        if (proto === 'responses') {
+            const fc = (j.output || []).filter(b => b.type === 'function_call');
+            return fc.length ? fc : null;
+        }
         return j.choices[0].message.tool_calls || null;
+    } catch (e) {
+        return null;
+    }
+}
+
+// 各协议 usage 归一化：{input, output, cached, total}
+function pickUsage(j, proto) {
+    proto = proto || 'openai';
+    try {
+        const u = j && j.usage;
+        if (!u) return null;
+        let input = 0, output = 0, cached = 0, total = 0;
+        if (proto === 'anthropic') {
+            input = u.input_tokens || 0;
+            output = u.output_tokens || 0;
+            cached = u.cache_read_input_tokens || 0;
+        } else if (proto === 'responses') {
+            input = u.input_tokens || 0;
+            output = u.output_tokens || 0;
+            cached = (u.input_tokens_details && u.input_tokens_details.cached_tokens) || 0;
+        } else {
+            input = u.prompt_tokens || 0;
+            output = u.completion_tokens || 0;
+            cached = (u.prompt_tokens_details && u.prompt_tokens_details.cached_tokens)
+                  || u.cached_tokens || 0;
+        }
+        total = u.total_tokens || (input + output);
+        if (!input && !output && !total) return null;
+        return {input, output, cached, total};
     } catch (e) {
         return null;
     }
@@ -872,6 +995,7 @@ async function realJudge(m, ch, c, profile) {
         const p = proto;
         const out = lc ? {
             http: lc.status,
+            usage: pickUsage(lc.json, p),
             content: String(pickContent(lc.json, p) || '').slice(0, 400),
             reasoning: String(pickReasoning(lc.json, p) || '').slice(0, 400),
             toolCalls: pickToolCalls(lc.json, p),

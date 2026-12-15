@@ -10,3 +10,6 @@ prototype/dist/
 # 安装包构建产物
 packaging/windows/dist/
 release/
+
+# 本地原厂 API Key（严禁提交）
+.env

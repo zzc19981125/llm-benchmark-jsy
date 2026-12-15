@@ -102,8 +102,8 @@ const CATALOG = {
                 "gaps": []
             }
         }, {
-            "id": "deepseek-v4-flash",
-            "name": "DeepSeek-V4-Flash",
+            "id": "deepseek-flash",
+            "name": "DeepSeek-V4.1-Flash",
             "modality": "text",
             "protocols": ["openai", "anthropic"],
             "context": 1000000,
@@ -120,8 +120,8 @@ const CATALOG = {
             "pricing": {"currency": "CNY"},
             "rate_limits": {"concurrency": 2500, "note": "官网仅公布并发数"},
             "baseline": {
-                "model_id": "deepseek-v4-flash",
-                "display_name": "DeepSeek-V4-Flash",
+                "model_id": "deepseek-flash",
+                "display_name": "DeepSeek-V4.1-Flash",
                 "protocols": ["openai", "anthropic"],
                 "context_window": {
                     "official_value": "1M tokens",
@@ -206,8 +206,13 @@ const CATALOG = {
     }, "kimi": {
         "id": "kimi",
         "name": "Kimi / Moonshot AI",
-        "api_base_url": {"openai_compatible": "https://api.moonshot.cn/v1"},
-        "versions": [{
+        "api_base_url": {"openai_compatible": "https://api.kimi.com/coding/v1"},
+        "versions": [
+        {"id": "k3.1-pro", "name": "Kimi K3.1 Pro", "modality": "text(coding)", "protocols": ["openai_compatible"], "context": 1048576, "maxOutput": "NOT_PUBLISHED", "features": {"streaming": true, "function_calling": true, "vision": true, "thinking_mode": true, "system_prompt": true, "coding_agent": true}, "pricing": {"input": "NOT_PUBLISHED", "output": "NOT_PUBLISHED", "currency": "CNY", "note": "Coding Plan 套餐额度内计费"}, "rate_limits": {"rpm": null, "tpm": null, "note": "Coding Plan 账号档位"}},
+        {"id": "k3.1-pro-highspeed", "name": "Kimi K3.1 Pro Highspeed", "modality": "text(coding)", "protocols": ["openai_compatible"], "context": 1048576, "maxOutput": "NOT_PUBLISHED", "features": {"streaming": true, "function_calling": true, "vision": true, "thinking_mode": true, "system_prompt": true, "coding_agent": true}, "pricing": {"input": "NOT_PUBLISHED", "output": "NOT_PUBLISHED", "currency": "CNY", "note": "Coding Plan 套餐额度内计费"}, "rate_limits": {"rpm": null, "tpm": null, "note": "Coding Plan 账号档位"}},
+        {"id": "kimi-for-coding", "name": "Kimi For Coding", "modality": "text(coding)", "protocols": ["openai_compatible"], "context": 1048576, "maxOutput": "NOT_PUBLISHED", "features": {"streaming": true, "function_calling": true, "vision": true, "thinking_mode": true, "system_prompt": true, "coding_agent": true}, "pricing": {"input": "NOT_PUBLISHED", "output": "NOT_PUBLISHED", "currency": "CNY", "note": "Coding Plan 套餐额度内计费"}, "rate_limits": {"rpm": null, "tpm": null, "note": "Coding Plan 账号档位"}},
+        {"id": "kimi-for-coding-highspeed", "name": "Kimi For Coding Highspeed", "modality": "text(coding)", "protocols": ["openai_compatible"], "context": 262144, "maxOutput": "NOT_PUBLISHED", "features": {"streaming": true, "function_calling": true, "vision": true, "thinking_mode": true, "system_prompt": true, "coding_agent": true}, "pricing": {"input": "NOT_PUBLISHED", "output": "NOT_PUBLISHED", "currency": "CNY", "note": "Coding Plan 套餐额度内计费"}, "rate_limits": {"rpm": null, "tpm": null, "note": "Coding Plan 账号档位"}},
+        {
             "id": "kimi-k2.7-code",
             "name": "Kimi K2.7 Code",
             "modality": "text(coding)",
@@ -853,6 +858,36 @@ const CATALOG = {
             "tools": {"type": "function", "note": "工具调用"}
         },
         "versions": [{
+            "id": "MiniMax-M4",
+            "name": "MiniMax-M4",
+            "modality": "原生多模态(text+image+video)",
+            "protocols": ["anthropic_recommended", "openai_compatible"],
+            "context": 1000000,
+            "maxOutput": "NOT_PUBLISHED",
+            "temp": {"min": 0, "max": 2, "default": 1},
+            "topp": {"min": 0, "max": 1, "default": 0.95},
+            "features": {
+                "streaming": true,
+                "function_calling": true,
+                "vision": true,
+                "thinking_mode": true,
+                "system_prompt": true
+            },
+            "pricing": {"input": 5, "output": 20, "cache_hit": 0.3, "currency": "CNY"},
+            "rate_limits": {"rpm": 500, "tpm": 20000000, "concurrency": null, "note": ""},
+            "baseline": {
+                "model_id": "MiniMax-M4",
+                "display_name": "MiniMax-M4",
+                "modality": "原生多模态(text+image+video)",
+                "context_window": {"official_value": "1M", "parsed": 1000000, "source": "https://platform.minimax.io/docs/guides/text-generation"},
+                "note": "2.74T 参数旗舰，思考强制开启不可关闭；用 reasoning_effort 调 low/medium/high/xhigh/max，默认 max",
+                "features": {"streaming": {"value": true}, "function_calling": {"value": true}, "vision": {"value": true}, "thinking_mode": {"value": true}, "system_prompt": {"value": true}},
+                "max_output_tokens": "NOT_PUBLISHED",
+                "pricing_cny_per_million": {"input": 5, "output": 20, "cache_hit": 0.3},
+                "rate_limits": {"rpm": 500, "tpm": 20000000},
+                "gaps": ["max_output_tokens"]
+            }
+        }, {
             "id": "MiniMax-M3",
             "name": "MiniMax-M3",
             "modality": "原生多模态(text+image+video)",
@@ -910,263 +945,44 @@ const CATALOG = {
                 "gaps": ["system_prompt显式", "benchmark(官网未公布)"]
             }
         }, {
-            "id": "MiniMax-M2.7",
-            "name": "MiniMax-M2.7",
-            "modality": "text",
+            "id": "MiniMax-M3.1-Flash",
+            "name": "MiniMax-M3.1-Flash",
+            "modality": "原生多模态(text+image+video)",
             "protocols": ["anthropic_recommended", "openai_compatible"],
-            "context": 204800,
-            "maxOutput": 65536,
-            "temp": {"min": 0, "max": 2, "default": 1},
-            "topp": {"min": 0, "max": 1, "default": 0.9},
-            "features": {
-                "streaming": true,
-                "function_calling": true,
-                "vision": false,
-                "thinking_mode": true,
-                "system_prompt": true
-            },
-            "pricing": {"input": 2.1, "output": 8.4, "cache_hit": 0.42, "currency": "CNY"},
-            "rate_limits": {"rpm": 500, "tpm": 20000000, "concurrency": null, "note": ""},
-            "baseline": {
-                "model_id": "MiniMax-M2.7",
-                "display_name": "MiniMax-M2.7",
-                "modality": "text",
-                "context_window": {"official_value": "200K", "parsed": 204800},
-                "max_completion_tokens": {"recommended": 65536, "max": 204800},
-                "top_p_default": 0.9,
-                "features": {"streaming": true, "thinking_mode": {"value": true, "note": "始终开启"}, "tps": "~60"},
-                "pricing_cny_per_million": {
-                    "input": 2.1,
-                    "output": 8.4,
-                    "cache_read": 0.42,
-                    "cache_write": 2.625,
-                    "source": "pricing-paygo.md"
-                },
-                "rate_limits": {"free": {"rpm": 20, "tpm": 1000000}, "paid": {"rpm": 500, "tpm": 20000000}},
-                "gaps": ["system_prompt显式", "benchmark"]
-            }
-        }, {
-            "id": "MiniMax-M2.7-highspeed",
-            "name": "MiniMax-M2.7-highspeed",
-            "modality": "text",
-            "protocols": ["anthropic_recommended", "openai_compatible"],
-            "context": 204800,
-            "maxOutput": 65536,
-            "temp": {"min": 0, "max": 2, "default": 1},
-            "topp": {"min": 0, "max": 1, "default": 0.9},
-            "features": {
-                "streaming": true,
-                "function_calling": true,
-                "vision": false,
-                "thinking_mode": true,
-                "system_prompt": true
-            },
-            "pricing": {"input": 4.2, "output": 16.8, "cache_hit": 0.42, "currency": "CNY"},
-            "rate_limits": {"rpm": 500, "tpm": 20000000, "concurrency": null, "note": ""},
-            "baseline": {
-                "model_id": "MiniMax-M2.7-highspeed",
-                "display_name": "MiniMax-M2.7-highspeed",
-                "modality": "text",
-                "context_window": {"official_value": "200K", "parsed": 204800},
-                "top_p_default": 0.9,
-                "features": {
-                    "streaming": true,
-                    "thinking_mode": {"value": true},
-                    "tps": "~100",
-                    "note": "效果同M2.7,更快"
-                },
-                "pricing_cny_per_million": {"input": 4.2, "output": 16.8, "cache_read": 0.42, "cache_write": 2.625},
-                "rate_limits": {"free": {"rpm": 20, "tpm": 1000000}, "paid": {"rpm": 500, "tpm": 20000000}},
-                "gaps": ["system_prompt显式", "benchmark"]
-            }
-        }, {
-            "id": "MiniMax-M2.5",
-            "name": "MiniMax-M2.5",
-            "modality": "text",
-            "protocols": ["anthropic_recommended", "openai_compatible"],
-            "context": 204800,
-            "maxOutput": 65536,
-            "temp": {"min": 0, "max": 2, "default": 1},
-            "topp": {"min": 0, "max": 1, "default": 0.9},
-            "features": {
-                "streaming": true,
-                "function_calling": true,
-                "vision": false,
-                "thinking_mode": true,
-                "system_prompt": true
-            },
-            "pricing": {"input": 2.1, "output": 8.4, "cache_hit": 0.21, "currency": "CNY"},
-            "rate_limits": {"rpm": 500, "tpm": 20000000, "concurrency": null, "note": ""},
-            "baseline": {
-                "model_id": "MiniMax-M2.5",
-                "display_name": "MiniMax-M2.5",
-                "modality": "text",
-                "context_window": {"official_value": "200K", "parsed": 204800},
-                "top_p_default": 0.9,
-                "features": {"streaming": true, "thinking_mode": {"value": true}, "tps": "~60"},
-                "pricing_cny_per_million": {"input": 2.1, "output": 8.4, "cache_read": 0.21, "cache_write": 2.625},
-                "rate_limits": {"free": {"rpm": 20, "tpm": 1000000}, "paid": {"rpm": 500, "tpm": 20000000}},
-                "gaps": ["system_prompt显式", "benchmark"]
-            }
-        }, {
-            "id": "MiniMax-M2.5-highspeed",
-            "name": "MiniMax-M2.5-highspeed",
-            "modality": "text",
-            "protocols": ["anthropic_recommended", "openai_compatible"],
-            "context": 204800,
-            "maxOutput": 65536,
-            "temp": {"min": 0, "max": 2, "default": 1},
-            "topp": {"min": 0, "max": 1, "default": 0.9},
-            "features": {
-                "streaming": true,
-                "function_calling": true,
-                "vision": false,
-                "thinking_mode": true,
-                "system_prompt": true
-            },
-            "pricing": {"input": 4.2, "output": 16.8, "cache_hit": 0.21, "currency": "CNY"},
-            "rate_limits": {"rpm": 500, "tpm": 20000000, "concurrency": null, "note": ""},
-            "baseline": {
-                "model_id": "MiniMax-M2.5-highspeed",
-                "display_name": "MiniMax-M2.5-highspeed",
-                "modality": "text",
-                "context_window": {"official_value": "200K", "parsed": 204800},
-                "top_p_default": 0.9,
-                "features": {"streaming": true, "thinking_mode": {"value": true}, "tps": "~100"},
-                "pricing_cny_per_million": {"input": 4.2, "output": 16.8, "cache_read": 0.21, "cache_write": 2.625},
-                "rate_limits": {"free": {"rpm": 20, "tpm": 1000000}, "paid": {"rpm": 500, "tpm": 20000000}},
-                "gaps": ["system_prompt显式", "benchmark"]
-            }
-        }, {
-            "id": "MiniMax-M2.1",
-            "name": "MiniMax-M2.1",
-            "modality": "text",
-            "protocols": ["anthropic_recommended", "openai_compatible"],
-            "context": 204800,
-            "maxOutput": 65536,
-            "temp": {"min": 0, "max": 2, "default": 1},
-            "topp": {"min": 0, "max": 1, "default": 0.9},
-            "features": {
-                "streaming": true,
-                "function_calling": true,
-                "vision": false,
-                "thinking_mode": true,
-                "system_prompt": true
-            },
-            "pricing": {"input": 2.1, "output": 8.4, "cache_hit": 0.21, "currency": "CNY"},
-            "rate_limits": {"rpm": 500, "tpm": 20000000, "concurrency": null, "note": ""},
-            "baseline": {
-                "model_id": "MiniMax-M2.1",
-                "display_name": "MiniMax-M2.1",
-                "modality": "text",
-                "context_window": {"official_value": "200K", "parsed": 204800},
-                "top_p_default": 0.9,
-                "features": {
-                    "streaming": true,
-                    "thinking_mode": {"value": true},
-                    "tps": "~60",
-                    "note": "强大多语言编程"
-                },
-                "pricing_cny_per_million": {"input": 2.1, "output": 8.4, "cache_read": 0.21, "cache_write": 2.625},
-                "rate_limits": {"free": {"rpm": 20, "tpm": 1000000}, "paid": {"rpm": 500, "tpm": 20000000}},
-                "gaps": ["system_prompt显式", "benchmark"]
-            }
-        }, {
-            "id": "MiniMax-M2.1-highspeed",
-            "name": "MiniMax-M2.1-highspeed",
-            "modality": "text",
-            "protocols": ["anthropic_recommended", "openai_compatible"],
-            "context": 204800,
-            "maxOutput": 65536,
-            "temp": {"min": 0, "max": 2, "default": 1},
-            "topp": {"min": 0, "max": 1, "default": 0.9},
-            "features": {
-                "streaming": true,
-                "function_calling": true,
-                "vision": false,
-                "thinking_mode": true,
-                "system_prompt": true
-            },
-            "pricing": {"input": 4.2, "output": 16.8, "cache_hit": 0.21, "currency": "CNY"},
-            "rate_limits": {"rpm": 500, "tpm": 20000000, "concurrency": null, "note": ""},
-            "baseline": {
-                "model_id": "MiniMax-M2.1-highspeed",
-                "display_name": "MiniMax-M2.1-highspeed",
-                "modality": "text",
-                "context_window": {"official_value": "200K", "parsed": 204800},
-                "top_p_default": 0.9,
-                "features": {"streaming": true, "thinking_mode": {"value": true}, "tps": "~100"},
-                "pricing_cny_per_million": {"input": 4.2, "output": 16.8, "cache_read": 0.21, "cache_write": 2.625},
-                "rate_limits": {"free": {"rpm": 20, "tpm": 1000000}, "paid": {"rpm": 500, "tpm": 20000000}},
-                "gaps": ["system_prompt显式", "benchmark"]
-            }
-        }, {
-            "id": "MiniMax-M2",
-            "name": "MiniMax-M2",
-            "modality": "text",
-            "protocols": ["anthropic_recommended", "openai_compatible"],
-            "context": 204800,
-            "maxOutput": 65536,
-            "temp": {"min": 0, "max": 2, "default": 1},
-            "topp": {"min": 0, "max": 1, "default": 0.9},
-            "features": {
-                "streaming": true,
-                "function_calling": true,
-                "vision": false,
-                "thinking_mode": true,
-                "system_prompt": true
-            },
-            "pricing": {"input": 2.1, "output": 8.4, "cache_hit": 0.21, "currency": "CNY"},
-            "rate_limits": {"rpm": 500, "tpm": 20000000, "concurrency": null, "note": ""},
-            "baseline": {
-                "model_id": "MiniMax-M2",
-                "display_name": "MiniMax-M2",
-                "modality": "text",
-                "context_window": {"official_value": "200K", "parsed": 204800},
-                "top_p_default": 0.9,
-                "features": {
-                    "streaming": true,
-                    "thinking_mode": {"value": true},
-                    "function_calling": true,
-                    "note": "专为高效编码与Agent工作流"
-                },
-                "pricing_cny_per_million": {"input": 2.1, "output": 8.4, "cache_read": 0.21, "cache_write": 2.625},
-                "rate_limits": {"free": {"rpm": 20, "tpm": 1000000}, "paid": {"rpm": 500, "tpm": 20000000}},
-                "gaps": ["system_prompt显式", "benchmark"]
-            }
-        }, {
-            "id": "M2-her",
-            "name": "M2-her",
-            "modality": "text",
-            "protocols": ["anthropic_recommended", "openai_compatible"],
-            "context": 65536,
-            "maxOutput": 65536,
+            "context": 1000000,
+            "maxOutput": 131072,
             "temp": {"min": 0, "max": 2, "default": 1},
             "topp": {"min": 0, "max": 1, "default": 0.95},
             "features": {
                 "streaming": true,
                 "function_calling": true,
-                "vision": false,
+                "vision": true,
                 "thinking_mode": true,
                 "system_prompt": true
             },
-            "pricing": null,
-            "rate_limits": null,
+            "pricing": {"input": "NOT_PUBLISHED", "output": "NOT_PUBLISHED", "currency": "CNY", "note": "Token Plan 套餐额度内计费"},
+            "rate_limits": {"rpm": null, "tpm": null, "concurrency": null, "note": "Token Plan 账号档位"},
             "baseline": {
-                "model_id": "M2-her",
-                "display_name": "M2-her",
-                "modality": "text",
-                "context_window": {"official_value": "64K", "parsed": 65536, "source": "text-generation.md"},
-                "note": "对话/角色扮演/多轮",
-                "features": {"streaming": true, "thinking_mode": {"value": true}},
+                "model_id": "MiniMax-M3.1-Flash",
+                "display_name": "MiniMax-M3.1-Flash",
+                "modality": "原生多模态(text+image+video)",
+                "context_window": {"official_value": "1M", "parsed": 1000000, "source": "https://platform.minimaxi.com/docs/faq/models"},
+                "note": "Frontier Coding 模型，思考深度可调；M2.5/M2.7 请求自 2026-10-19 起统一路由到本模型",
+                "features": {"streaming": {"value": true}, "function_calling": {"value": true}, "vision": {"value": true}, "thinking_mode": {"value": true}, "system_prompt": {"value": true}},
+                "max_output_tokens": "NOT_PUBLISHED",
                 "pricing_cny_per_million": null,
                 "rate_limits": null,
-                "gaps": ["pricing(未列出)", "rate_limits", "max_completion_tokens", "benchmark", "不在openai enum中(仅text-generation提及)"]
+                "gaps": ["pricing(未列出)", "rate_limits", "benchmark"]
             }
         }]
     }, "zhipu": {
         "id": "zhipu",
         "name": "智谱 / Zhipu (BigModel)",
+        "api_base_url": {
+            "openai_compatible": "https://open.bigmodel.cn/api/coding/paas/v4",
+            "anthropic": "https://open.bigmodel.cn/api/anthropic",
+            "responses": "https://open.bigmodel.cn/api/v1"
+        },
         "platform_params": {
             "temperature": {"range": [0, 1], "precision": "2位小数", "source": "对话补全.md"},
             "top_p": {"range": [0.01, 1], "precision": "2位小数", "source": "对话补全.md"},
@@ -1176,7 +992,11 @@ const CATALOG = {
             "response_format": {"values": ["text", "json_object"], "note": "仅文本模型"},
             "tools": {"max_functions": 128, "note": "GLM-4系列支持全部工具类型;GLM-4.5支持web_search与retrieval"}
         },
-        "versions": [{
+        "versions": [
+        {"id": "glm-5.4", "name": "GLM-5.4", "modality": "text(coding)", "protocols": ["openai_compatible", "anthropic", "responses"], "context": 1000000, "maxOutput": 131072, "features": {"streaming": true, "function_calling": true, "vision": true, "thinking_mode": true, "system_prompt": true, "coding_agent": true}, "pricing": {"input": "NOT_PUBLISHED", "output": "NOT_PUBLISHED", "currency": "CNY", "note": "GLM Coding Plan 套餐额度内计费"}, "rate_limits": {"rpm": null, "tpm": null, "note": "Coding Plan 套餐等级"}},
+        {"id": "glm-5.3", "name": "GLM-5.3", "modality": "text(coding)", "protocols": ["openai_compatible", "anthropic", "responses"], "context": 1000000, "maxOutput": 131072, "features": {"streaming": true, "function_calling": true, "vision": false, "thinking_mode": true, "system_prompt": true, "coding_agent": true}, "pricing": {"input": "NOT_PUBLISHED", "output": "NOT_PUBLISHED", "currency": "CNY", "note": "GLM Coding Plan 套餐额度内计费"}, "rate_limits": {"rpm": null, "tpm": null, "note": "Coding Plan 套餐等级"}},
+        {"id": "glm-5.3-flash", "name": "GLM-5.3-Flash", "modality": "text(coding)", "protocols": ["openai_compatible", "anthropic", "responses"], "context": 1000000, "maxOutput": 131072, "features": {"streaming": true, "function_calling": true, "vision": true, "thinking_mode": true, "system_prompt": true, "coding_agent": true}, "pricing": {"input": "NOT_PUBLISHED", "output": "NOT_PUBLISHED", "currency": "CNY", "note": "GLM Coding Plan 套餐额度内计费"}, "rate_limits": {"rpm": null, "tpm": null, "note": "Coding Plan 套餐等级"}},
+        {
             "id": "glm-5.2",
             "name": "GLM-5.2",
             "modality": "text",
@@ -1908,7 +1728,7 @@ const PLAN = [{
     "requirement": "工具鲁棒性：闲聊不误触发工具",
     "expected": "HTTP 200、返回普通内容且 tool_calls 为空 → PASS；否则 FAIL。",
     "source": "info.text",
-    "name": "工具调用鲁棒性（No False Positive）",
+    "name": "工具调用鲁棒性（No false Positive）",
     "desc": "提供工具但要求普通闲聊，验证模型不会在无匹配需求时误触发工具。",
     "refs": [{
         "label": "GLM-5.2 产品说明（智谱原厂）",

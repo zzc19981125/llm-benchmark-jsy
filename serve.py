@@ -641,6 +641,14 @@ class Handler( BaseHTTPRequestHandler ):
         if path == "/healthz":
             self._send_json( 200, { "ok": True, "service": "starflow-backend" } )
             return
+        if path == "/envkeys":
+            # 只返回「域名 -> {env 变量名, 是否配好}」，绝不回传密钥值。
+            # 前端直接消费这份映射，不再本地维护第二份域名表。
+            self._send_json( 200, {
+                dom: { "env": env, "ok": bool( ( os.environ.get( env ) or "" ).strip( ) ) }
+                for dom, env in VENDOR_KEY_ENV.items( )
+            } )
+            return
         if path == "/dljob":
             self._do_dljob( )
             return

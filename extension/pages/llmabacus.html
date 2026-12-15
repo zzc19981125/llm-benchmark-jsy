@@ -1470,8 +1470,12 @@
         <div id="chEditor" style="display:none">
             <div class="ch-row-h" style="margin-bottom:12px">
                 <b>对比通道（2-4 路）</b>
-                <div style="display:flex;gap:6px">
+                <div style="display:flex;gap:6px;position:relative">
                     <button class="btn ghost sm" id="addCh">增加</button>
+                    <div id="addMenu" style="display:none;position:absolute;top:100%;left:0;margin-top:6px;z-index:50;min-width:150px;background:var(--surface);border:1px solid var(--border-strong);border-radius:10px;box-shadow:0 8px 24px rgba(0,0,0,.12);overflow:hidden">
+                        <button type="button" class="add-item" data-add="starflow" style="display:block;width:100%;text-align:left;padding:10px 14px;border:0;background:transparent;cursor:pointer;font-size:13px;color:var(--ink)">星流网关</button>
+                        <button type="button" class="add-item" data-add="vendor" style="display:block;width:100%;text-align:left;padding:10px 14px;border:0;border-top:1px solid var(--border);background:transparent;cursor:pointer;font-size:13px;color:var(--ink)">原厂通道</button>
+                    </div>
                     <button class="btn ghost sm" id="closeCh">收起</button>
                 </div>
             </div>

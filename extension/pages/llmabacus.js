@@ -26,10 +26,20 @@ const PLAN_ARR = (function () {
         return [];
     }
 })();
+// 只保留各厂商 Coding Plan 套餐额度内可用的模型（其余模型不下发到下拉）
+const CODING_WHITELIST = {
+    deepseek: ['deepseek-v4-pro', 'deepseek-flash'],
+    kimi: ['k3.1-pro', 'k3.1-pro-highspeed', 'kimi-for-coding', 'kimi-for-coding-highspeed'],
+    minimax: ['MiniMax-M4'],
+    zhipu: ['glm-5.4', 'glm-5.3', 'glm-5.3-flash'],
+};
 const MODELS = [];
 for (const vid of Object.keys(CATALOG)) {
     const v = CATALOG[vid];
+    const allow = CODING_WHITELIST[vid];
+    if (!allow) continue;                       // 没列入白名单的厂商（如 MiMo）整条跳过
     for (const ver of (v.versions || [])) {
+        if (allow.indexOf(ver.id) < 0) continue;
         MODELS.push({vendor: v.name, vendorId: vid, ...ver, api_base: v.api_base_url});
     }
 }
@@ -102,9 +112,12 @@ function thinkParams(ch) {
     } else if (/智谱|zhipu|glm/i.test(v)) {
         p = {thinking: {type: 'enabled'}};
     } else if (/Kimi|moonshot/i.test(v)) {
-        p = {thinking: true};
+        // Kimi Coding 端点拒绝布尔 thinking:true（实测 400），必须用对象形态
+        p = {thinking: {type: 'enabled'}};
     } else if (/MiniMax/i.test(v)) {
-        p = {thinking_enabled: true};
+        // M4 思考强制开启（传 thinking 布尔会 400），用 reasoning_effort 调深度
+        const eff = {low: 'low', high: 'high', max: 'max'}[THINK_EFFORT] || 'high';
+        p = {reasoning_effort: eff};
     } else if (/MiMo|小米|xiaomi/i.test(v)) {
         p = {enable_thinking: true};
     } else if (proto === 'anthropic') {
@@ -179,18 +192,43 @@ $$('.tab,.foot-links [data-go]').forEach(t => t.onclick = () => switchTab(t.data
 // ============ 通道管理 ============
 let channels = [];
 
+// 服务端 .env 里各厂商 Key 是否就绪（只拿布尔值）
+fetch('/envkeys').then(r => r.json()).then(d => {
+    ENV_KEYS = d || {};
+    if (channels.length) renderCh();
+}).catch(() => { });
+
 // 只有星流网关的 Key 由前端填写；原厂 Key 由服务端 .env 注入
 function isStarflow(base) {
     return /kspmas\.ksyun\.com/i.test(base || '');
 }
 
+// 原厂域名 -> {env, ok} 由服务端 /envkeys 下发，前端不再维护第二份域名表
+let ENV_KEYS = {};   // { "api.deepseek.com": {env:"DEEPSEEK_API_KEY", ok:true}, ... }
+
+function vendorKeyState(base) {
+    try {
+        const host = new URL(base).hostname.toLowerCase();
+        for (const d in ENV_KEYS) {
+            if (host === d || host.endsWith('.' + d)) {
+                const v = ENV_KEYS[d] || {};
+                return { domain: d, env: v.env || '', ok: !!v.ok };
+            }
+        }
+    } catch (e) {
+    }
+    return null;
+}
+
 function saveCh() {
     try {
         localStorage.setItem('lla2_ch', JSON.stringify(channels.map(c => ({
+            id: c.id,                       // 必须持久化，否则刷新后 id 全丢，点「删」会误删全部
             name: c.name,
+            kind: c.kind || (isStarflow(c.base) ? 'starflow' : 'vendor'),
             proto: c.proto,
             base: c.base,
-            key: isStarflow(c.base) ? c.key : '',
+            key: c.kind === 'starflow' ? c.key : '',
             headers: c.headers,
             model: c.model,
             modelId: c.modelId,
@@ -205,6 +243,8 @@ function loadCh() {
         const lc = JSON.parse(localStorage.getItem('lla2_ch') || 'null');
         if (lc) {
             lc.forEach(c => {
+                if (c.id == null) c.id = Date.now() + Math.random();   // 历史数据没有 id，补一个
+                if (c.kind == null) c.kind = isStarflow(c.base) ? 'starflow' : 'vendor';   // 历史数据补 kind
                 if (c.modelIdx == null || c.modelIdx >= MODELS.length || c.modelIdx < 0) {
                     const idx = MODELS.findIndex(m => m.id === c.modelId);
                     c.modelIdx = idx >= 0 ? idx : 0;
@@ -217,17 +257,47 @@ function loadCh() {
     }
 }
 
-function addCh() {
+// 按协议挑对应端点：openai/responses 走 OpenAI 兼容地址，anthropic 走 Anthropic 地址
+function modelBase(m, proto) {
+    const b = m && m.api_base;
+    if (!b) return '';
+    if (typeof b === 'string') return b;
+    proto = proto || 'openai';
+    if (proto === 'anthropic') {
+        return b.anthropic || b.anthropic_recommended || b.openai_compatible || b.openai || Object.values(b)[0] || '';
+    }
+    if (proto === 'responses') {
+        return b.responses || b.openai_compatible || b.openai || Object.values(b)[0] || '';
+    }
+    return b.openai_compatible || b.openai || Object.values(b)[0] || '';
+}
+
+// 统一「该用哪个 Base」：switchKind='model'|'proto' 时 knownBases=[旧地址]；
+// realRun 兜底时 knownBases=该模型全部协议地址。
+// 语义：current 为空、或命中 knownBases（说明是系统生成的旧地址），才换成当前协议地址；
+//       用户自定义的地址（不在 knownBases 内）一律保留。
+function resolveBase(m, proto, current, knownBases) {
+    if (!m) return current || '';
+    const own = modelBase(m, proto);
+    if (!own) return current || '';
+    if (!current || (knownBases || []).indexOf(current) >= 0) return own;
+    return current;
+}
+
+// kind: 'starflow' 星流网关（Key 手填） / 'vendor' 原厂通道（Key 走服务端 .env）
+function addCh(kind) {
     if (channels.length >= 4) {
         return;
     }
     const id = Date.now() + Math.random();
     const m = MODELS[+$("#modelSelect").value];
+    const isStar = kind === 'starflow';
     const ch = {
         id,
-        name: '通道' + (channels.length + 1),
+        kind: isStar ? 'starflow' : 'vendor',
+        name: (isStar ? '星流' : '原厂') + (channels.length + 1),
         proto: 'openai',
-        base: m.api_base ? (typeof m.api_base === 'string' ? m.api_base : Object.values(m.api_base)[0] || '') : '',
+        base: isStar ? 'https://kspmas.ksyun.com/v1' : modelBase(m, 'openai'),
         key: '',
         headers: '',
         model: m.id,
@@ -239,6 +309,7 @@ function addCh() {
 }
 
 function rmCh(id) {
+    if (id == null) return;             // 没有 id 时不删，避免「id 全 undefined 导致全删」
     channels = channels.filter(c => c.id !== id);
     renderCh();
 }
@@ -260,7 +331,15 @@ function renderCh() {
         <div class="field"><label>协议</label><select data-pr><option value="openai">openai</option><option value="anthropic">anthropic</option><option value="responses">responses</option></select></div>
         <div class="field"><label>模型ID</label><input data-mid value="${esc(c.modelId || '')}" placeholder="${esc(c.model || '')}"></div>
         <div class="field"><label>Base URL</label><input data-base value="${esc(c.base || '')}" placeholder="https://..."></div>
-        ${isStarflow(c.base) ? '<div class="field"><label>API Key</label><div style="display:flex;gap:4px"><input type="password" data-key value="' + esc(c.key || '') + '"><button class="btn ghost sm" data-tg>显</button></div></div>' : ''}
+        ${c.kind === 'starflow'
+                ? '<div class="field"><label>API Key</label><div style="display:flex;gap:4px"><input type="password" data-key value="' + esc(c.key || '') + '"><button class="btn ghost sm" data-tg>显</button></div></div>'
+                : (function () {
+                    const st = vendorKeyState(c.base);
+                    if (!st) return '';
+                    return st.ok
+                        ? '<div class="field"><label>API Key</label><div data-keystate="ok" style="font-size:12px;color:#16a34a;padding:8px 0">✅ 已配置 ' + esc(st.env) + '</div></div>'
+                        : '<div class="field"><label>API Key</label><div data-keystate="miss" style="font-size:12px;color:#d97706;padding:8px 0">⚠️ 该模型目前没配置原厂 Key</div></div>';
+                })()}
         <div class="field"><label>Headers</label><input data-hdr value="${esc(c.headers || '')}"></div>
       </div>`;
         const ms = d.querySelector('[data-m]');
@@ -278,12 +357,14 @@ function renderCh() {
             c.modelIdx = newIdx;
             c.model = newM.id;
             c.modelId = newM.id;
-            const newBase = newM.api_base ? (typeof newM.api_base === 'string' ? newM.api_base : Object.values(newM.api_base)[0] || '') : '';
-            const oldBase = oldM.api_base ? (typeof oldM.api_base === 'string' ? oldM.api_base : Object.values(oldM.api_base)[0] || '') : '';
-            if (newBase && (!c.base || c.base === oldBase)) {
-                c.base = newBase;
+            // 同步「模型ID」输入框（原来只改了数据，没回写 DOM）
+            const mi = d.querySelector('[data-mid]');
+            if (mi) mi.value = newM.id;
+            const nb = resolveBase(newM, c.proto, c.base, [modelBase(oldM, c.proto)]);
+            if (nb !== c.base) {
+                c.base = nb;
                 const bi = d.querySelector('[data-base]');
-                if (bi) bi.value = newBase;
+                if (bi) bi.value = nb;
             }
             saveCh();
             updateThinkHint();
@@ -294,7 +375,16 @@ function renderCh() {
         };
         d.querySelector('[data-pr]').value = c.proto;
         d.querySelector('[data-pr]').onchange = e => {
+            const oldP = c.proto;
             c.proto = e.target.value;
+            // 协议变了，Base URL 跟着换成对应端点（星流通道不动）
+            const cur = MODELS[c.modelIdx];
+            const nb2 = resolveBase(cur, c.proto, c.base, [modelBase(cur, oldP)]);
+            if (nb2 !== c.base) {
+                c.base = nb2;
+                const bi = d.querySelector('[data-base]');
+                if (bi) bi.value = nb2;
+            }
             saveCh();
         };
         d.querySelector('[data-base]').oninput = e => {
@@ -327,7 +417,22 @@ function renderCh() {
     saveCh();
 }
 
-$("#addCh").onclick = () => addCh();
+$("#addCh").onclick = e => {
+    e.stopPropagation();
+    const menu = $("#addMenu");
+    menu.style.display = menu.style.display === 'none' ? 'block' : 'none';
+};
+document.addEventListener('click', () => {
+    const menu = $("#addMenu");
+    if (menu) menu.style.display = 'none';
+});
+document.querySelectorAll('#addMenu [data-add]').forEach(b => {
+    b.onclick = e => {
+        e.stopPropagation();
+        $("#addMenu").style.display = 'none';
+        addCh(b.dataset.add);
+    };
+});
 $("#editCh").onclick = () => {
     const e = $("#chEditor");
     e.style.display = e.style.display === 'none' ? 'block' : 'none';
@@ -347,6 +452,18 @@ function initModel() {
     });
     ms.value = 0;
     ms.onchange = () => {
+        // 顶部主模型变化时，所有通道跟随（之后仍可单独改某一路）
+        const m = MODELS[+ms.value];
+        if (m) {
+            channels.forEach(c => {
+                c.modelIdx = +ms.value;
+                c.model = m.id;
+                c.modelId = m.id;
+                // 星流通道的 Base URL 固定指向网关，不跟随模型
+                if (c.kind !== 'starflow') c.base = modelBase(m, c.proto);
+            });
+            renderCh();
+        }
         renderBaseline();
         renderBaseline2();
         updateThinkHint();
@@ -711,7 +828,7 @@ $("#launchBtn").onclick = async () => {
             $("#launchNote").textContent = '缺 Base URL';
             return;
         }
-        if (isStarflow(c.base) && !c.key) {
+        if (c.kind === 'starflow' && !c.key) {
             $("#launchNote").textContent = '缺 API Key';
             return;
         }
@@ -808,17 +925,18 @@ function chatUrl(base, proto) {
     let b = (base || "").trim().replace(/\/$/, "");
     if (!b) return "";
     if (proto === 'responses') {
-        if (/\/v1\/responses$/.test(b)) return b;
-        if (/\/v1$/.test(b)) return b + "/responses";
+        if (/\/v\d+\/responses$/.test(b)) return b;
+        if (/\/v\d+$/.test(b)) return b + "/responses";   // 智谱 …/paas/v4 → …/paas/v4/responses
         return b + "/v1/responses";
     }    
     if (proto === 'anthropic') {
-        if (/\/v1\/messages$/.test(b)) return b;
-        if (/\/v1$/.test(b)) return b + "/messages";
+        if (/\/v\d+\/messages$/.test(b)) return b;
+        if (/\/v\d+$/.test(b)) return b + "/messages";
         return b + "/v1/messages";
     }
     if (/\/chat\/completions$/.test(b)) return b;
     if (/\/v1$/.test(b)) return b + "/chat/completions";
+    if (/\/v4$/.test(b)) return b + "/chat/completions";   // 智谱 Coding 端点 …/paas/v4
     return b + "/v1/chat/completions";
 }
 
@@ -1340,7 +1458,7 @@ async function realJudge(m, ch, c, profile) {
             stream: false,
             thinking: {type: 'enabled'}
         }, true);
-        if (!r.ok) return mk(failRes(r, "第一轮失败"));
+        if (!r1.ok) return mk(failRes(r1, "第一轮失败"));
         const t1 = pickContent(r.json, proto);
         const r2 = await callAPI(ch, {
             model: modelId,
@@ -1351,7 +1469,7 @@ async function realJudge(m, ch, c, profile) {
             stream: false,
             thinking: {type: 'enabled'}
         }, true);
-        if (!r.ok) return mk(failRes(r, "第二轮失败"));
+        if (!r2.ok) return mk(failRes(r2, "第二轮失败"));
         const t2 = pickContent(r.json, proto);
         return mk(/42/.test(t2) ? {status: "PASS", note: "思考保留,记住42"} : {
             status: "FAIL", note: "未记住:" + sSlice(t2)
@@ -1362,11 +1480,11 @@ async function realJudge(m, ch, c, profile) {
         const r1 = await callAPI(ch, {
             model: modelId, messages: [{role: "user", content: longCtx}], max_tokens: 16, stream: false
         }, true);
-        if (!r.ok) return mk(failRes(r, "第一次失败"));
+        if (!r1.ok) return mk(failRes(r1, "第一次失败"));
         const r2 = await callAPI(ch, {
             model: modelId, messages: [{role: "user", content: longCtx}], max_tokens: 16, stream: false
         }, true);
-        if (!r.ok) return mk(failRes(r, "第二次失败"));
+        if (!r2.ok) return mk(failRes(r2, "第二次失败"));
         const u2 = r2.json && r2.json.usage || {};
         const cached = (u2.prompt_tokens_details && u2.prompt_tokens_details.cached_tokens) || u2.cached_tokens || 0;
         return mk(cached > 0 ? {status: "PASS", note: "缓存命中 cached_tokens=" + cached} : {
@@ -1497,7 +1615,12 @@ async function realRun() {
     const plan = PLAN_ARR.filter(c => c.profiles && c.profiles.includes(profile));
     const chans = channels.map(c => {
         const m = MODELS[c.modelIdx];
-        return {model: m, modelId: c.modelId || m.id, base: c.base, key: c.key, headers: c.headers, proto: c.proto};
+        // 原厂通道：base 若命中该模型的任一协议端点（旧配置残留），按当前协议重算
+        const allBases = (m && m.api_base)
+            ? (typeof m.api_base === 'string' ? [m.api_base] : Object.values(m.api_base))
+            : [];
+        const base = c.kind === 'starflow' ? c.base : resolveBase(m, c.proto, c.base, allBases);
+        return {model: m, modelId: c.modelId || m.id, base, key: c.key, headers: c.headers, proto: c.proto};
     });
     const run = {
         run_id: "real_" + Date.now(),

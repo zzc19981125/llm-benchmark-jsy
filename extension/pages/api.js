@@ -33,8 +33,8 @@ const API = (function () {
 
     /* 通用转发：{url, method, headers, body, proxy?} → {ok, status, text, headers}
      * 带 proxy（4 层上游代理）时必须经本地二进制；否则扩展下 background 直连。 */
-    async function proxy(payload) {
-        if (IS_EXT && !(payload && payload.proxy)) {
+    async function proxy(payload, {localOnly = false} = {}) {
+        if (IS_EXT && !localOnly && !(payload && payload.proxy)) {
             try {
                 const r = await send({type: "proxy", payload: payload});
                 return r && r.ok !== undefined ? r : {

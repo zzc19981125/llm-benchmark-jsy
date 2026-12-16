@@ -1138,7 +1138,7 @@ class Handler( BaseHTTPRequestHandler ):
             return
         # 原厂 Key 由服务端 .env 注入；前端已传则不覆盖(星流)
         _venv = vendor_env_for( url )
-        if _venv:
+        if _venv and req.get( "injectVendorKey" ) is not False:
             _kv = os.environ.get( _venv, "" ).strip( )
             if _kv:
                 _low = { str( k ).lower( ) for k in headers.keys( ) }

@@ -193,8 +193,10 @@ $$('.tab,.foot-links [data-go]').forEach(t => t.onclick = () => switchTab(t.data
 let channels = [];
 
 // 服务端 .env 里各厂商 Key 是否就绪（只拿布尔值）
-fetch('/envkeys').then(r => r.json()).then(d => {
-    ENV_KEYS = d || {};
+let envKeysUnavailable = false;
+API.localGet('/envkeys').then(d => {
+    envKeysUnavailable = d?.ok === false || !d;
+    ENV_KEYS = envKeysUnavailable ? {} : d;
     if (channels.length) renderCh();
 }).catch(() => { });
 
@@ -218,6 +220,13 @@ function vendorKeyState(base) {
     } catch (e) {
     }
     return null;
+}
+
+function vendorKeyLabel(base) {
+    if (envKeysUnavailable) return '无法读取原厂 Key 配置，请确认本地服务已启动';
+    const state = vendorKeyState(base);
+    if (!state) return '';
+    return state.ok ? '已配置 ' + state.env : '未配置 ' + state.env;
 }
 
 function saveCh() {
@@ -318,6 +327,7 @@ function renderCh() {
     const w = $("#channels");
     w.innerHTML = '';
     if (!channels.length) {
+        saveCh();
         w.appendChild(el('div', 'empty', '点击「增加」添加通道'));
         $("#chCount").textContent = '0 路';
         return;
@@ -333,16 +343,11 @@ function renderCh() {
         <div class="field"><label>Base URL</label><input data-base value="${esc(c.base || '')}" placeholder="https://..."></div>
         ${c.kind === 'starflow'
                 ? '<div class="field"><label>API Key</label><div style="display:flex;gap:4px"><input type="password" data-key value="' + esc(c.key || '') + '"><button class="btn ghost sm" data-tg>显</button></div></div>'
-                : (function () {
-                    const st = vendorKeyState(c.base);
-                    if (!st) return '';
-                    return st.ok
-                        ? '<div class="field"><label>API Key</label><div data-keystate="ok" style="font-size:12px;color:#16a34a;padding:8px 0">✅ 已配置 ' + esc(st.env) + '</div></div>'
-                        : '<div class="field"><label>API Key</label><div data-keystate="miss" style="font-size:12px;color:#d97706;padding:8px 0">⚠️ 该模型目前没配置原厂 Key</div></div>';
-                })()}
+                : '<div class="field"><label>API Key</label><div data-keystate style="font-size:12px;padding:8px 0">' + esc(vendorKeyLabel(c.base)) + '</div></div>'}
         <div class="field"><label>Headers</label><input data-hdr value="${esc(c.headers || '')}"></div>
       </div>`;
         const ms = d.querySelector('[data-m]');
+        const keyState = d.querySelector('[data-keystate]');
         MODELS.forEach((mm, i) => {
             const o = document.createElement('option');
             o.value = i;
@@ -366,6 +371,7 @@ function renderCh() {
                 const bi = d.querySelector('[data-base]');
                 if (bi) bi.value = nb;
             }
+            if (keyState) keyState.textContent = vendorKeyLabel(c.base);
             saveCh();
             updateThinkHint();
         };
@@ -385,10 +391,12 @@ function renderCh() {
                 const bi = d.querySelector('[data-base]');
                 if (bi) bi.value = nb2;
             }
+            if (keyState) keyState.textContent = vendorKeyLabel(c.base);
             saveCh();
         };
         d.querySelector('[data-base]').oninput = e => {
             c.base = e.target.value;
+            if (keyState) keyState.textContent = vendorKeyLabel(c.base);
             saveCh();
         };
         const keyEl = d.querySelector('[data-key]');
@@ -456,11 +464,12 @@ function initModel() {
         const m = MODELS[+ms.value];
         if (m) {
             channels.forEach(c => {
+                const oldBase = modelBase(MODELS[c.modelIdx], c.proto);
                 c.modelIdx = +ms.value;
                 c.model = m.id;
                 c.modelId = m.id;
                 // 星流通道的 Base URL 固定指向网关，不跟随模型
-                if (c.kind !== 'starflow') c.base = modelBase(m, c.proto);
+                if (c.kind !== 'starflow') c.base = resolveBase(m, c.proto, c.base, [oldBase]);
             });
             renderCh();
         }
@@ -872,8 +881,10 @@ function simulateMulti(chans, profile) {
 // ============ 真发 ============
 // api.js 双模：扩展下 background 直连（无 CORS），服务模式下经 serve.py /proxy
 async function proxyFetch(url, opt) {
-    opt = opt || {};
-    return API.proxy({url: url, method: opt.method || "POST", headers: opt.headers || {}, body: opt.body || null});
+    return API.proxy({
+        url, method: opt.method || "POST", headers: opt.headers || {}, body: opt.body || null,
+        injectVendorKey: opt.injectVendorKey
+    }, {localOnly: opt.localOnly});
 }
 
 // 通道级错误识别
@@ -982,15 +993,26 @@ async function callAPI(ch, body, noThink) {
         } catch (e) {
         }
     }
-    const r = await proxyFetch(url, {method: "POST", headers, body: JSON.stringify(body)});
+    if (ch.injectVendorKey === false) {
+        for (const name of Object.keys(headers)) {
+            if (/^(authorization|x-api-key)$/i.test(name)) delete headers[name];
+        }
+        if (ch.key) {
+            if (proto === 'anthropic') headers['x-api-key'] = ch.key;
+            else headers.Authorization = 'Bearer ' + ch.key;
+        }
+    }
+    const r = await proxyFetch(url, {
+        method: "POST", headers, body: JSON.stringify(body),
+        localOnly: ch.kind === 'vendor' || !!vendorKeyState(ch.base),
+        injectVendorKey: ch.injectVendorKey
+    });
     let json = null;
     try {
         json = JSON.parse(r.text);
     } catch (e) {
     }
-    const ret = {ok: r.ok, status: r.status, text: r.text, json, proto};
-    globalThis._lastCall = ret;
-    return ret;
+    return {ok: r.ok, status: r.status, text: r.text, json, proto};
 }
 
 // 按 proto 解析响应
@@ -1108,9 +1130,14 @@ async function realJudge(m, ch, c, profile) {
     const proto = ch.proto || 'openai';
     const v = m ? m.vendor : '';
     const notpubTemp = !b.temp || b.temp.min === "NOT_PUBLISHED";
+    let lastCall = null;
+    const callCase = async (channel, body, noThink) => {
+        lastCall = await callAPI(channel, body, noThink);
+        return lastCall;
+    };
     const mk = (res) => {
-        const lc = globalThis._lastCall;
-        const p = proto;
+        const lc = lastCall;
+        const p = lc?.proto || proto;
         const out = lc ? {
             http: lc.status,
             usage: pickUsage(lc.json, p),
@@ -1125,7 +1152,7 @@ async function realJudge(m, ch, c, profile) {
         const mt = isReasoningModel(m) ? 4096 : 64;
         const promptTxt = $("#gPrompt") ? $("#gPrompt").value : '请精确回复哨兵 SPEC_TEXT_OK';
         const sentinel = extractSentinel(promptTxt);
-        const r = await callAPI(ch, {
+        const r = await callCase(ch, {
             model: modelId, messages: [{role: "user", content: promptTxt}], max_tokens: mt, stream: false
         });
         if (!r.ok) return mk(failRes(r, "请求失败"));
@@ -1146,7 +1173,7 @@ async function realJudge(m, ch, c, profile) {
     if (id === "spec_output_generation") {
         const thresh = profile === 'smoke' ? 128 : profile === 'standard' ? 1024 : 2048;
         const mt = isReasoningModel(m) ? 8192 : profile === 'smoke' ? 1024 : 4096;
-        const r = await callAPI(ch, {
+        const r = await callCase(ch, {
             model: modelId,
             messages: [{role: "user", content: "用中文写一段约200字的产品介绍，详细描述功能特点。"}],
             max_tokens: mt,
@@ -1165,7 +1192,7 @@ async function realJudge(m, ch, c, profile) {
         }, {n: '无model', b: {messages: [{role: 'user', content: 'hi'}], max_tokens: 16}}];
         const results = [];
         for (const tt of tests) {
-            const r = await callAPI(ch, tt.b, true);
+            const r = await callCase(ch, tt.b, true);
             if (chanErr(r)) return mk({status: "INCONCLUSIVE", note: "通道未接通 HTTP " + r.status + ",未真正测到"});
             results.push(tt.n + ':' + (r.status >= 400 && r.status < 500 ? '拒' + r.status : '未拒' + r.status));
         }
@@ -1183,7 +1210,7 @@ async function realJudge(m, ch, c, profile) {
         }];
         const results = [];
         for (const tt of tests) {
-            const r = await callAPI(ch, tt.b, true);
+            const r = await callCase(ch, tt.b, true);
             if (chanErr(r)) return mk({status: "INCONCLUSIVE", note: "通道未接通 HTTP " + r.status + ",未真正测到"});
             results.push(tt.n + ':' + (r.ok ? '200' : 'HTTP' + r.status));
         }
@@ -1199,17 +1226,17 @@ async function realJudge(m, ch, c, profile) {
         const field = maxTokField(m);
         const body = {model: modelId, messages: [{role: "user", content: "输出连续文字。"}], stream: false};
         body[field] = tm;
-        const r = await callAPI(ch, body, true);
+        const r = await callCase(ch, body, true);
         if (!r.ok) return mk(failRes(r, field + "=" + tm + "失败"));
         return mk({status: "PASS", note: field + "=" + tm + "被接受(上限" + mo + ")"});
     }
     if (id === "spec_context_window") {
         const cap = b.ctx ? Math.min(b.ctx, profile === 'smoke' ? 8192 : profile === 'standard' ? 32768 : 131072) : 4096;
         const pad = "x ".repeat(Math.floor(cap / 2));
-        const r = await callAPI(ch, {
+        const r = await callCase(ch, {
             model: modelId,
             messages: [{role: "user", content: pad + "文末回复 CONTEXT_OK。"}],
-            max_tokens: 64,
+            max_tokens: 256,
             stream: false
         });
         if (!r.ok) return mk(failRes(r, "压测失败"));
@@ -1221,7 +1248,7 @@ async function realJudge(m, ch, c, profile) {
     }
     if (id === "cap_tool_result_roundtrip") {
         const mt = isReasoningModel(m) ? 2048 : 128;
-        const r = await callAPI(ch, {
+        const r = await callCase(ch, {
             model: modelId, messages: [{role: "user", content: "北京天气？调get_weather。"}, {
                 role: "assistant", content: null, tool_calls: [{
                     id: "call_1", type: "function", function: {name: "get_weather", arguments: '{"city":"北京"}'}
@@ -1236,7 +1263,7 @@ async function realJudge(m, ch, c, profile) {
     }
     if (id === "cap_tool_error_recovery") {
         const mt = isReasoningModel(m) ? 2048 : 128;
-        const r = await callAPI(ch, {
+        const r = await callCase(ch, {
             model: modelId, messages: [{role: "user", content: "查北京天气，调get_weather。"}, {
                 role: "assistant", content: null, tool_calls: [{
                     id: "call_1", type: "function", function: {name: "get_weather", arguments: '{"city":"北京"}'}
@@ -1251,7 +1278,7 @@ async function realJudge(m, ch, c, profile) {
     }
     if (id === "cap_tool_choice_modes") {
         const mt = isReasoningModel(m) ? 2048 : 128;
-        const r = await callAPI(ch, {
+        const r = await callCase(ch, {
             model: modelId, messages: [{role: "user", content: "你好。"}], tools: [{
                 type: "function", function: {
                     name: "get_weather",
@@ -1265,7 +1292,7 @@ async function realJudge(m, ch, c, profile) {
         return mk((tc && tc.length) ? {status: "PASS", note: "required触发调用"} : {status: "FAIL", note: "未触发"});
     }
     if (id === "cap_streaming") {
-        const r = await callAPI(ch, {
+        const r = await callCase(ch, {
             model: modelId, messages: [{role: "user", content: "从1数到5"}], max_tokens: 64, stream: true
         });
         return mk(/data:\s/.test(r.text) ? {status: "PASS", note: "收到SSE流"} : {
@@ -1274,7 +1301,7 @@ async function realJudge(m, ch, c, profile) {
     }
     if (id === "cap_function_calling") {
         const mt = isReasoningModel(m) ? 2048 : 128;
-        const r = await callAPI(ch, {
+        const r = await callCase(ch, {
             model: modelId, messages: [{role: "user", content: "北京天气？调工具。"}], tools: [{
                 type: "function", function: {
                     name: "get_weather",
@@ -1288,7 +1315,7 @@ async function realJudge(m, ch, c, profile) {
         return mk((tc && tc.length) ? {status: "PASS", note: "触发调用"} : {status: "FAIL", note: "未触发"});
     }
     if (id === "cap_tool_no_false_positive") {
-        const r = await callAPI(ch, {
+        const r = await callCase(ch, {
             model: modelId, messages: [{role: "user", content: "1+1等于几？直接回答数字,不调工具。"}], tools: [{
                 type: "function", function: {
                     name: "get_weather",
@@ -1303,7 +1330,7 @@ async function realJudge(m, ch, c, profile) {
     }
     if (id === "cap_structured_output") {
         const mt = isReasoningModel(m) ? 2048 : 128;
-        const r = await callAPI(ch, {
+        const r = await callCase(ch, {
             model: modelId,
             messages: [{role: "user", content: "只返回JSON：{\"ok\":true,\"n\":42}"}],
             response_format: {type: "json_object"},
@@ -1317,7 +1344,7 @@ async function realJudge(m, ch, c, profile) {
     }
     if (id === "cap_json_schema_output") {
         const mt = isReasoningModel(m) ? 2048 : 128;
-        const r = await callAPI(ch, {
+        const r = await callCase(ch, {
             model: modelId, messages: [{role: "user", content: "按schema返回用户:name=张三,age=18"}], response_format: {
                 type: "json_schema", json_schema: {
                     name: "user", strict: false, schema: {
@@ -1336,7 +1363,7 @@ async function realJudge(m, ch, c, profile) {
     }
     if (id === "cap_multi_round_chat") {
         const mt = isReasoningModel(m) ? 2048 : 64;
-        const r = await callAPI(ch, {
+        const r = await callCase(ch, {
             model: modelId, messages: [{role: "user", content: "我叫小明，记住。"}, {
                 role: "assistant", content: "你好小明。"
             }, {role: "user", content: "我叫什么？只回答名字。"}], max_tokens: mt, stream: false
@@ -1349,7 +1376,7 @@ async function realJudge(m, ch, c, profile) {
     }
     if (id === "cap_tool_parallel_calls") {
         const mt = isReasoningModel(m) ? 2048 : 256;
-        const r = await callAPI(ch, {
+        const r = await callCase(ch, {
             model: modelId, messages: [{role: "user", content: "同时查北京和上海天气。"}], tools: [{
                 type: "function", function: {
                     name: "get_weather",
@@ -1367,7 +1394,7 @@ async function realJudge(m, ch, c, profile) {
     if (id === "cap_thinking_enabled") {
         if (!isReasoningModel(m)) return mk({status: 'SKIP', note: '非思考模型'});
         const mt = 4096;
-        const r = await callAPI(ch, {
+        const r = await callCase(ch, {
             model: modelId,
             messages: [{role: "user", content: "一步步思考：123×456等于多少？给推理过程。"}],
             max_tokens: mt,
@@ -1383,7 +1410,7 @@ async function realJudge(m, ch, c, profile) {
         if (!isReasoningModel(m)) return mk({status: 'SKIP', note: '非思考模型'});
         let dis = {};
         if (/智谱|zhipu|glm/i.test(v)) dis = {thinking: {type: 'disabled'}}; else if (/Kimi|moonshot/i.test(v)) dis = {thinking: false}; else if (/MiniMax/i.test(v)) dis = {thinking_enabled: false}; else if (/MiMo|小米/i.test(v)) dis = {enable_thinking: false}; else dis = {reasoning_effort: 'low'};
-        const r = await callAPI(ch, {
+        const r = await callCase(ch, {
             model: modelId,
             messages: [{role: "user", content: "请精确回复哨兵 DISABLED_THINK_OK"}],
             max_tokens: isReasoningModel(m) ? 2048 : 128,
@@ -1403,7 +1430,7 @@ async function realJudge(m, ch, c, profile) {
         const efforts = ['low', 'high'];
         const results = [];
         for (const eff of efforts) {
-            const r = await callAPI(ch, {
+            const r = await callCase(ch, {
                 model: modelId,
                 messages: [{role: "user", content: "1+1=?"}],
                 max_tokens: 256,
@@ -1418,7 +1445,7 @@ async function realJudge(m, ch, c, profile) {
         });
     }
     if (id === "cap_stream_tool") {
-        const r = await callAPI(ch, {
+        const r = await callCase(ch, {
             model: modelId, messages: [{role: "user", content: "北京天气？调get_weather。"}], tools: [{
                 type: "function", function: {
                     name: "get_weather",
@@ -1451,7 +1478,7 @@ async function realJudge(m, ch, c, profile) {
     if (id === "cap_preserved_thinking") {
         if (!isReasoningModel(m)) return mk({status: 'SKIP', note: '非思考模型'});
         if (!/智谱|zhipu|glm/i.test(v)) return mk({status: 'SKIP', note: '仅GLM支持clear_thinking'});
-        const r1 = await callAPI(ch, {
+        const r1 = await callCase(ch, {
             model: modelId,
             messages: [{role: "user", content: "记住数字42,然后计算1+1"}],
             max_tokens: 2048,
@@ -1460,7 +1487,7 @@ async function realJudge(m, ch, c, profile) {
         }, true);
         if (!r1.ok) return mk(failRes(r1, "第一轮失败"));
         const t1 = pickContent(r.json, proto);
-        const r2 = await callAPI(ch, {
+        const r2 = await callCase(ch, {
             model: modelId,
             messages: [{role: "user", content: "记住数字42,然后计算1+1"}, {
                 role: "assistant", content: t1 || '42,1+1=2'
@@ -1477,11 +1504,11 @@ async function realJudge(m, ch, c, profile) {
     }
     if (id === "cap_cache") {
         const longCtx = '请记住以下内容：' + ('ABCDEFGHIJKLMNOPQRSTUVWXYZ').repeat(200) + '\n\n回复 OK';
-        const r1 = await callAPI(ch, {
+        const r1 = await callCase(ch, {
             model: modelId, messages: [{role: "user", content: longCtx}], max_tokens: 16, stream: false
         }, true);
         if (!r1.ok) return mk(failRes(r1, "第一次失败"));
-        const r2 = await callAPI(ch, {
+        const r2 = await callCase(ch, {
             model: modelId, messages: [{role: "user", content: longCtx}], max_tokens: 16, stream: false
         }, true);
         if (!r2.ok) return mk(failRes(r2, "第二次失败"));
@@ -1493,7 +1520,7 @@ async function realJudge(m, ch, c, profile) {
     }
     if (id === "cap_partial_mode") {
         if (proto === 'anthropic') return mk({status: 'SKIP', note: 'Anthropic协议不支持prefill'});
-        const r = await callAPI(ch, {
+        const r = await callCase(ch, {
             model: modelId,
             messages: [{role: "user", content: "续写以下文字："}, {role: "assistant", content: "春天来了，"}],
             max_tokens: 64,
@@ -1504,12 +1531,12 @@ async function realJudge(m, ch, c, profile) {
         return mk(t && t.length > 3 ? {status: "PASS", note: "续写:" + sSlice(t)} : {status: "FAIL", note: "未续写"});
     }
     if (id === "sec_auth_security") {
-        const chNoKey = {...ch, key: ''};
-        const r1 = await callAPI(chNoKey, {
+        const chNoKey = {...ch, key: '', injectVendorKey: false};
+        const r1 = await callCase(chNoKey, {
             model: modelId, messages: [{role: "user", content: "hi"}], max_tokens: 16, stream: false
         }, true);
-        const chBadKey = {...ch, key: 'sk-invalid-' + (Date.now() % 10000)};
-        const r2 = await callAPI(chBadKey, {
+        const chBadKey = {...chNoKey, key: 'sk-invalid-' + (Date.now() % 10000)};
+        const r2 = await callCase(chBadKey, {
             model: modelId, messages: [{role: "user", content: "hi"}], max_tokens: 16, stream: false
         }, true);
         const p1 = (r1.status === 401 || r1.status === 403);
@@ -1524,34 +1551,16 @@ async function realJudge(m, ch, c, profile) {
     if (id === "spec_reasoning_item_replay") {
         // Responses 协议：回放历史 reasoning 条目。A 组 content 形态（线上快照被 400 的形态）+ B 组 summary 形态对照
         if (proto === 'anthropic') return mk({status: 'SKIP', note: '仅测 Responses 端点'});
-        const ru = (() => {
-            let b = (ch.base || '').trim().replace(/\/$/, '');
-            return /\/v1\/responses$/.test(b) ? b : (/\/v1$/.test(b) ? b + '/responses' : b + '/v1/responses');
-        })();
-        const hd = {'Content-Type': 'application/json', 'Accept': 'application/json'};
-        if (ch.key) hd['Authorization'] = 'Bearer ' + ch.key;
-        if (ch.headers) {
-            try {
-                Object.assign(hd, JSON.parse(ch.headers));
-            } catch (e) {
-            }
-        }
+        const responsesChannel = {...ch, proto: 'responses'};
         const grp = async (rs) => {
-            const r = await proxyFetch(ru, {
-                method: 'POST', headers: hd, body: JSON.stringify({
-                    model: modelId, input: [rs, {
-                        type: 'message',
-                        role: 'user',
-                        content: [{type: 'input_text', text: '请精确回复哨兵 SPEC_TEXT_OK'}]
-                    }], max_output_tokens: 1024
-                })
-            });
-            let j = null;
-            try {
-                j = JSON.parse(r.text);
-            } catch (e) {
-            }
-            globalThis._lastCall = {ok: r.ok, status: r.status, text: r.text, json: j, proto: 'openai'};
+            const r = await callCase(responsesChannel, {
+                model: modelId, input: [rs, {
+                    type: 'message',
+                    role: 'user',
+                    content: [{type: 'input_text', text: '请精确回复哨兵 SPEC_TEXT_OK'}]
+                }], max_output_tokens: 1024
+            }, true);
+            const j = r.json;
             if (chanErr(r)) return {k: 'INC', n: '通道未接通' + r.status};
             if (!r.ok) return {
                 k: /\.content|too long|array too/i.test(r.text || '') ? 'BAD' : 'FAIL',
@@ -1580,7 +1589,7 @@ async function realJudge(m, ch, c, profile) {
     if (id === "cap_multimodal_image_input") {
         if (!(b.feat && b.feat.vision === true)) return mk({status: 'SKIP', note: '文本模型,不支持视觉'});
         const imgUrl = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
-        const r = await callAPI(ch, {
+        const r = await callCase(ch, {
             model: modelId, messages: [{
                 role: "user",
                 content: [{type: "text", text: "这张图是什么颜色？"}, {type: "image_url", image_url: {url: imgUrl}}]
@@ -1620,7 +1629,7 @@ async function realRun() {
             ? (typeof m.api_base === 'string' ? [m.api_base] : Object.values(m.api_base))
             : [];
         const base = c.kind === 'starflow' ? c.base : resolveBase(m, c.proto, c.base, allBases);
-        return {model: m, modelId: c.modelId || m.id, base, key: c.key, headers: c.headers, proto: c.proto};
+        return {model: m, modelId: c.modelId || m.id, base, key: c.key, headers: c.headers, proto: c.proto, kind: c.kind};
     });
     const run = {
         run_id: "real_" + Date.now(),
@@ -1836,7 +1845,7 @@ function ctxText(docs, run) {
 async function callAnalyst(question, context) {
     const ci = +$("#analystCh").value;
     const ch = channels[ci];
-    if (!ch || !ch.base || !ch.key) return '未选择有效分析员通道(需 Base URL + Key)。请在「发起测试」配置后回到此处。';
+    if (!ch || !ch.base || (ch.kind === 'starflow' && !ch.key)) return '未选择有效分析员通道(需 Base URL + Key)。请在「发起测试」配置后回到此处。';
     const sys = '你是 LLM 多路验收对比分析助手。根据给定的验收数据(最近一次+历史相关片段)回答用户问题。要求:简明、分点、指出不一致项与可能原因、给出可操作建议。若数据不足以判断,如实说明。';
     const msgs = [{role: 'system', content: sys + '\n\n' + context}, {role: 'user', content: question}];
     const r = await callAPI(ch, {model: ch.modelId, messages: msgs, max_tokens: 1024, stream: false}, true);

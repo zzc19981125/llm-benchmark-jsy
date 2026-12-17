@@ -1575,6 +1575,14 @@ const PLAN = [{
         "url": "https://docs.bigmodel.cn/cn/guide/models/text/glm-5.2"
     }, {"label": "GLM 对话补全 API 文档", "url": "https://docs.bigmodel.cn/cn/api/introduction"}]
 }, {
+    "id": "spec_usage_structure",
+    "group": "Specifications",
+    "profiles": ["full", "smoke", "standard"],
+    "priority": "P0",
+    "name": "Usage 返回结构体",
+    "desc": "发送一次非流式思考样本，检查 Usage 字段、类型及 Token 恒等式，并对比同模型同协议的原厂和网关。",
+    "expected": "字段及恒等式符合协议和适用基准。"
+}, {
     "id": "obs_usage_and_status_fields",
     "group": "Specifications",
     "description": "Usage, latency and response-state observability",

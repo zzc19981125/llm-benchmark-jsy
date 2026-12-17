@@ -96,8 +96,8 @@ function updateThinkHint() {
 }
 
 // 按厂商/协议算思考参数（附加属性覆盖、null 移除）
-function thinkParams(ch) {
-    if (THINK_ON === 'off') return {};
+function thinkParams(ch, mode = THINK_ON) {
+    if (mode === 'off') return {};
     let m = null;
     if (ch.model && typeof ch.model === 'object') m = ch.model; else if (ch.modelIdx != null) m = MODELS[ch.modelIdx];
     const v = m ? m.vendor : '', id = m ? m.id : '', proto = ch.proto || 'openai';
@@ -255,8 +255,12 @@ function loadCh() {
                 if (c.id == null) c.id = Date.now() + Math.random();   // 历史数据没有 id，补一个
                 if (c.kind == null) c.kind = isStarflow(c.base) ? 'starflow' : 'vendor';   // 历史数据补 kind
                 if (c.modelIdx == null || c.modelIdx >= MODELS.length || c.modelIdx < 0) {
-                    const idx = MODELS.findIndex(m => m.id === c.modelId);
+                    const idx = MODELS.findIndex(m => m.id === c.model || m.id === c.modelId || channelModelId(m, c.kind) === c.modelId);
                     c.modelIdx = idx >= 0 ? idx : 0;
+                }
+                const selected = MODELS[c.modelIdx];
+                if (selected && (!c.modelId || c.modelId === selected.id)) {
+                    c.modelId = channelModelId(selected, c.kind);
                 }
             });
         }
@@ -294,6 +298,19 @@ function resolveBase(m, proto, current, knownBases) {
 }
 
 // kind: 'starflow' 星流网关（Key 手填） / 'vendor' 原厂通道（Key 走服务端 .env）
+function channelModelId(model, kind) {
+    if (kind !== 'starflow') return model.id;
+    const gatewayIds = {
+        'k3.1-pro': 'kimi-k3.1-pro',
+        'k3.1-pro-highspeed': 'kimi-k3.1-pro-highspeed',
+        'deepseek-v4-pro': 'deepseek-v4-pro-0813',
+        'glm-5.4': 'glm-5.4',
+        'glm-5.3': 'glm-5.3',
+        'glm-5.3-flash': 'glm-5.3-flash'
+    };
+    return gatewayIds[model.id] || model.id;
+}
+
 function addCh(kind) {
     if (channels.length >= 4) {
         return;
@@ -310,7 +327,7 @@ function addCh(kind) {
         key: '',
         headers: '',
         model: m.id,
-        modelId: m.id,
+        modelId: channelModelId(m, isStar ? 'starflow' : 'vendor'),
         modelIdx: +$("#modelSelect").value
     };
     channels.push(ch);
@@ -361,10 +378,10 @@ function renderCh() {
             const oldM = MODELS[c.modelIdx];
             c.modelIdx = newIdx;
             c.model = newM.id;
-            c.modelId = newM.id;
+            c.modelId = channelModelId(newM, c.kind);
             // 同步「模型ID」输入框（原来只改了数据，没回写 DOM）
             const mi = d.querySelector('[data-mid]');
-            if (mi) mi.value = newM.id;
+            if (mi) mi.value = c.modelId;
             const nb = resolveBase(newM, c.proto, c.base, [modelBase(oldM, c.proto)]);
             if (nb !== c.base) {
                 c.base = nb;
@@ -467,7 +484,7 @@ function initModel() {
                 const oldBase = modelBase(MODELS[c.modelIdx], c.proto);
                 c.modelIdx = +ms.value;
                 c.model = m.id;
-                c.modelId = m.id;
+                c.modelId = channelModelId(m, c.kind);
                 // 星流通道的 Base URL 固定指向网关，不跟随模型
                 if (c.kind !== 'starflow') c.base = resolveBase(m, c.proto, c.base, [oldBase]);
             });
@@ -537,41 +554,7 @@ function renderSummary() {
 const GROUP_LABELS = {Specifications: '规格参数验收', Capabilities: '能力验收'};
 
 function renderGroups() {
-    const box = $("#groupsBox");
-    box.innerHTML = '';
-    const run = SIM_RUNS[0];
-    const groups = {};
-    PLAN_ARR.forEach(c => {
-        if (!groups[c.group]) groups[c.group] = [];
-        groups[c.group].push(c);
-    });
-    Object.keys(groups).forEach(g => {
-        const cases = groups[g];
-        const sec = el('div');
-        let h = `<h2 class="page-h2">${GROUP_LABELS[g] || g}<span class="cnt">${cases.length} 项</span></h2>`;
-        h += `<div class="tbl-wrap"><table class="tbl"><thead><tr><th>用例</th><th>通道</th><th class="t-right">结果</th><th>标签</th></tr></thead><tbody>`;
-        cases.forEach(c => {
-            if (run) {
-                run.channels.forEach((ch, ci) => {
-                    const pc = run.results.find(r => r.case.id === c.id);
-                    const st = pc ? pc.perChannel[ci] : null;
-                    const sub = st && st.elapsed ? st.elapsed + 'ms' : '';
-                    h += `<tr><td class="c-case"><span class="nm">${esc(c.name)}</span><span class="id">${esc(c.id)}</span></td>`;
-                    h += `<td class="c-ch"><span class="ch-tag"><span class="flag">${esc(String(ci + 1))}</span><span class="nm">${esc(ch.model.name)}</span></span></td>`;
-                    h += `<td class="c-res">${st ? resBadge(st.status, sub) : resBadge(null)}</td>`;
-                    h += `<td class="c-tags">${priorityPill(c.priority)}${profilePills(c)}</td></tr>`;
-                });
-            } else {
-                h += `<tr><td class="c-case"><span class="nm">${esc(c.name)}</span><span class="id">${esc(c.id)}</span></td>`;
-                h += `<td class="c-ch"><span class="res-none">未配置</span></td>`;
-                h += `<td class="c-res">${resBadge(null)}</td>`;
-                h += `<td class="c-tags">${priorityPill(c.priority)}${profilePills(c)}</td></tr>`;
-            }
-        });
-        h += `</tbody></table></div>`;
-        sec.innerHTML = h;
-        box.appendChild(sec);
-    });
+    renderCmp('#groupsBox');
 }
 
 // ============ 多路并排对比表 ============
@@ -583,66 +566,123 @@ function outCell(p) {
         return `<div class="out-meta"><span class="oh">状态</span> ${resBadge(p.status)} ${p.elapsed ? p.elapsed + 'ms' : ''} ${note}</div><div class="out-empty">模拟模式或无实际输出</div>`;
     }
     let h = `<div class="out-meta"><span class="oh">HTTP</span> ${o.http} <span class="oh">耗时</span> ${p.elapsed || 0}ms ${p.note ? ('· ' + esc(p.note)) : ''}</div>`;
-    if (o.usage) h += `<div class="out-row"><span class="oh">usage</span><pre class="out-pre">in=${o.usage.input} out=${o.usage.output} cached=${o.usage.cached} total=${o.usage.total}</pre></div>`;
-    if (o.content) h += `<div class="out-row"><span class="oh">content</span><pre class="out-pre">${esc(o.content)}</pre></div>`;
-    if (o.reasoning) h += `<div class="out-row"><span class="oh">reasoning</span><pre class="out-pre">${esc(o.reasoning)}</pre></div>`;
-    if (o.toolCalls && o.toolCalls.length) h += `<div class="out-row"><span class="oh">tool_calls</span><pre class="out-pre">${esc(JSON.stringify(o.toolCalls, null, 2).slice(0, 400))}</pre></div>`;
-    if (o.text && !o.content && !o.reasoning) h += `<div class="out-row"><span class="oh">原始响应</span><pre class="out-pre">${esc(o.text)}</pre></div>`;
+    if (o.usage) h += `<details class="out-row"><summary>usage</summary><pre class="out-pre">in=${o.usage.input} out=${o.usage.output} cached=${o.usage.cached} total=${o.usage.total}</pre></details>`;
+    if (o.content) h += `<details class="out-row"><summary>content</summary><pre class="out-pre">${esc(o.content)}</pre></details>`;
+    if (o.reasoning) h += `<details class="out-row"><summary>reasoning</summary><pre class="out-pre">${esc(o.reasoning)}</pre></details>`;
+    if (o.toolCalls && o.toolCalls.length) h += `<details class="out-row"><summary>tool_calls</summary><pre class="out-pre">${esc(JSON.stringify(o.toolCalls, null, 2).slice(0, 400))}</pre></details>`;
+    if (o.text && !o.content && !o.reasoning) h += `<details class="out-row"><summary>原始响应</summary><pre class="out-pre">${esc(o.text)}</pre></details>`;
+    if (o.usageChecks) {
+        h += `<div class="tbl-wrap"><table class="tbl"><thead><tr><th>检查项</th><th>期望</th><th>实际</th><th>判定</th></tr></thead>
+            <tbody>${o.usageChecks.map(check => `<tr><td>${esc(check.name)}</td><td>${esc(check.expected)}</td><td>${esc(check.actual)}</td><td>${resBadge(check.status)}</td></tr>`).join('')}</tbody></table></div>`;
+        const usage = o.rounds[0]?.usage;
+        if (usage && typeof usage === 'object') {
+            h += `<details><summary>Usage 字段树和完整 JSON</summary>
+                <pre class="out-pre">${esc(usageStructure(usage).join('\n'))}</pre>
+                <pre class="out-pre">${esc(JSON.stringify(usage, null, 2))}</pre></details>`;
+        }
+    }
+    if (o.rounds?.some(round => round.request)) h += '<div data-case-requests></div>';
     return h;
 }
 
-function fmtNum(n) {
-    n = Number(n) || 0;
-    return n >= 1000 ? (Math.round(n / 100) / 10) + 'K' : String(n);
+function requestLink(result, ri, ci) {
+    if (!result?.out?.rounds?.some(round => round.request)) return '';
+    return `<button class="btn ghost sm" data-request-link="${ri}:${ci}" aria-expanded="false">查看请求</button>`;
 }
 
-// ============ Token 用量对比 ============
-function renderUsage() {
-    const box = $("#usageBox");
-    if (!box) return;
-    const run = SIM_RUNS[0];
-    if (!run || !run.results) {
-        box.innerHTML = '<div class="empty">启动验收后此处显示各路 Token 用量</div>';
-        return;
-    }
-    const chs = run.channels;
-    const agg = chs.map(() => ({input: 0, output: 0, cached: 0, total: 0, cases: 0}));
-    let hasAny = false;
-    run.results.forEach(r => {
-        (r.perChannel || []).forEach((p, ci) => {
-            const u = p && p.out && p.out.usage;
-            if (!u) return;
-            hasAny = true;
-            agg[ci].input += u.input || 0;
-            agg[ci].output += u.output || 0;
-            agg[ci].cached += u.cached || 0;
-            agg[ci].total += u.total || 0;
-            agg[ci].cases += 1;
+function requestCurl(request) {
+    const quote = value => "'" + String(value).replaceAll("'", "'\\''") + "'";
+    return [
+        'curl --request POST ' + quote(request.url),
+        ...Object.entries(request.headers).map(([key, value]) => '  -H ' + quote(key + ': ' + value)),
+        '  --data-binary ' + quote(request.body)
+    ].join(' \\' + '\n');
+}
+
+function renderRequests(container, rounds) {
+    rounds.forEach((round, index) => {
+        const request = round.request;
+        if (!request) return;
+        const detail = el('details');
+        detail.innerHTML = `<summary>第 ${index + 1} 轮 · HTTP ${round.http}</summary>
+            <div><button class="btn ghost sm" data-copy="curl">复制 cURL</button>
+            <button class="btn ghost sm" data-copy="json">复制完整 JSON</button></div>
+            <div class="out-row"><span class="oh">cURL</span><pre class="out-pre" data-preview="curl"></pre></div>
+            <div class="out-row"><span class="oh">请求 JSON</span><pre class="out-pre" data-preview="json"></pre></div>
+            <button class="btn ghost sm" data-expand hidden>显示完整请求</button>`;
+        container.appendChild(detail);
+        detail.addEventListener('toggle', () => {
+            if (!detail.open || detail.dataset.loaded) return;
+            detail.dataset.loaded = 'true';
+            const texts = {curl: requestCurl(request), json: JSON.stringify(JSON.parse(request.body), null, 2)};
+            const show = full => {
+                for (const [kind, text] of Object.entries(texts)) {
+                    detail.querySelector(`[data-preview="${kind}"]`).textContent =
+                        full || text.length <= 12000 ? text : text.slice(0, 12000) + '\\n…';
+                }
+            };
+            show(false);
+            const expand = detail.querySelector('[data-expand]');
+            expand.hidden = Object.values(texts).every(text => text.length <= 12000);
+            expand.onclick = () => { show(true); expand.hidden = true; };
+            detail.querySelectorAll('[data-copy]').forEach(button => {
+                button.onclick = async () => {
+                    try {
+                        await navigator.clipboard.writeText(texts[button.dataset.copy]);
+                        button.textContent = '已复制';
+                    } catch {
+                        button.textContent = '复制失败，可展开后手动复制';
+                    }
+                };
+            });
         });
     });
-    if (!hasAny) {
-        box.innerHTML = '<div class="empty">本次运行未采到 usage（模拟模式，或响应体无 usage 字段）</div>';
-        return;
-    }
-    let h = '<div class="tbl-wrap"><table class="tbl"><thead><tr><th>通道</th><th class="t-center">输入</th><th class="t-center">输出</th><th class="t-center">缓存命中</th><th class="t-center">合计</th><th class="t-center">缓存命中率</th><th class="t-center">用例数</th></tr></thead><tbody>';
-    chs.forEach((ch, ci) => {
-        const a = agg[ci];
-        const rate = a.input > 0 ? (a.cached / a.input * 100) : 0;
-        h += `<tr><td class="c-case"><span class="nm">${esc(ch.model.name)}</span><span class="id">${esc(ch.modelId || ch.model.id || '')}</span></td>
-            <td class="c-ch-cell">${fmtNum(a.input)}</td>
-            <td class="c-ch-cell">${fmtNum(a.output)}</td>
-            <td class="c-ch-cell">${fmtNum(a.cached)}</td>
-            <td class="c-ch-cell"><b>${fmtNum(a.total)}</b></td>
-            <td class="c-ch-cell">${rate.toFixed(1)}%</td>
-            <td class="c-ch-cell">${a.cases}</td></tr>`;
-    });
-    h += '</tbody></table></div>';
-    box.innerHTML = h;
 }
 
-function renderCmp() {
-    const box = $("#cmpBox");
+function usageStructure(value, depth = 0) {
+    const entries = Object.entries(value).sort(([a], [b]) => a.localeCompare(b));
+    return entries.flatMap(([key, child]) => {
+        const type = child === null ? 'null' : Array.isArray(child) ? 'array' : typeof child;
+        const nested = child !== null && typeof child === 'object';
+        const label = Array.isArray(value) ? `[${key}]` : key;
+        const line = '  '.repeat(depth) + label + ' (' + type + ')';
+        const children = nested ? usageStructure(child, depth + 1) : [];
+        return [line, ...children];
+    });
+}
+
+function usageComparison(result, channels) {
+    const labels = channels.map((ch, i) => esc(ch.name || String(i + 1)));
+    const usages = result.perChannel.map(p => p.out?.rounds?.[0]?.usage);
+    const headers = labels.map(name => `<th>${name} Usage 层级</th><th>${name} 完整 Usage</th>`).join('');
+    const cells = usages.map(u => `<td><pre class="out-pre">${u ? esc(usageStructure(u).join('\n')) : '未取得 Usage'}</pre></td><td><pre class="out-pre">${u ? esc(JSON.stringify(u, null, 2)) : '未取得 Usage'}</pre></td>`).join('');
+    return `<div class="tbl-wrap"><table class="tbl"><thead><tr>${headers}</tr></thead><tbody><tr>${cells}</tr></tbody></table></div>`;
+}
+
+function renderCmp(selector = '#cmpBox') {
+    const box = $(selector);
+    const showRequestBodies = selector === '#groupsBox';
     const expanded = new Set();
+    const showRequests = detail => {
+        if (!showRequestBodies) return;
+        const result = run.results[+detail.dataset.didx];
+        detail.querySelectorAll('.cmp-out-col').forEach((column, ci) => {
+            const container = column.querySelector('[data-case-requests]');
+            if (container && !container.childElementCount) {
+                const out = result.perChannel[ci].out;
+                {
+                    const request = out.rounds[0].request;
+                    if (request) {
+                        const pre = el('pre', 'out-pre');
+                        pre.textContent = JSON.stringify(JSON.parse(request.body), null, 2);
+                        container.appendChild(el('div', 'oh', '请求体'));
+                        container.appendChild(pre);
+                    }
+                }
+                renderRequests(container, out.rounds);
+            }
+        });
+    };
     if (box.querySelectorAll) box.querySelectorAll('.cmp-detail').forEach(e => {
         if (e.style.display !== 'none') expanded.add(+e.dataset.didx);
     });
@@ -651,7 +691,6 @@ function renderCmp() {
     if (!run) {
         box.innerHTML = '<div class="empty">启动验收后此处显示多路并排对比</div>';
         $("#cmpCnt").textContent = '';
-        renderUsage();    
         return;
     }
     $("#cmpCnt").textContent = run.channels.length + ' 路';
@@ -686,10 +725,11 @@ function renderCmp() {
         h += `<td class="c-ch-cell"><span class="${cc}">${consistent}</span></td>`;
         h += `<td class="c-ch-cell"><button class="btn ghost sm cmp-toggle" data-idx="${ri}">展开</button></td></tr>`;
         h += `<tr class="cmp-detail" data-didx="${ri}" style="display:none"><td colspan="${run.channels.length + 3}"><div class="cmp-detail-inner">`;
+        if (showRequestBodies && r.case.id === 'spec_usage_structure') h += usageComparison(r, run.channels);
         h += `<div class="cmp-out-grid" style="grid-template-columns:repeat(${run.channels.length},1fr)">`;
         run.channels.forEach((ch, ci) => {
             const p = r.perChannel[ci];
-            h += `<div class="cmp-out-col"><div class="cmp-out-h">${esc(ch.model.name)} <span class="cmp-out-tag">${resBadge(p.status)}</span></div>${outCell(p)}</div>`;
+            h += `<div class="cmp-out-col"><div class="cmp-out-h">${esc(ch.name || ch.model.name)} <span class="cmp-out-tag">${resBadge(p.status)}</span></div>${outCell(p)}</div>`;
         });
         h += `</div></div></td></tr>`;
     });
@@ -701,16 +741,17 @@ function renderCmp() {
         const open = detail.style.display !== 'none';
         detail.style.display = open ? 'none' : 'table-row';
         btn.textContent = open ? '展开' : '收起';
+        if (!open) showRequests(detail);
     });
     expanded.forEach(idx => {
         const detail = box.querySelector(`.cmp-detail[data-didx="${idx}"]`);
         const btn = box.querySelector(`.cmp-toggle[data-idx="${idx}"]`);
         if (detail) {
             detail.style.display = 'table-row';
+            showRequests(detail);
             if (btn) btn.textContent = '收起';
         }
     });
-    renderUsage();    
 }
 
 // ============ 官网基线 ============
@@ -958,7 +999,7 @@ function extractSentinel(prompt) {
 }
 
 async function callAPI(ch, body, noThink) {
-    if (!noThink) Object.assign(body, thinkParams(ch));
+    if (!noThink) Object.assign(body, thinkParams(ch, ch.thinkMode));
     const proto = ch.proto || 'openai';
     const m = ch.model || (ch.modelIdx != null ? MODELS[ch.modelIdx] : null);
     body = buildBody(m, body, proto);
@@ -1002,8 +1043,9 @@ async function callAPI(ch, body, noThink) {
             else headers.Authorization = 'Bearer ' + ch.key;
         }
     }
+    const encodedBody = JSON.stringify(body);
     const r = await proxyFetch(url, {
-        method: "POST", headers, body: JSON.stringify(body),
+        method: "POST", headers, body: encodedBody,
         localOnly: ch.kind === 'vendor' || !!vendorKeyState(ch.base),
         injectVendorKey: ch.injectVendorKey
     });
@@ -1012,7 +1054,52 @@ async function callAPI(ch, body, noThink) {
         json = JSON.parse(r.text);
     } catch (e) {
     }
-    return {ok: r.ok, status: r.status, text: r.text, json, proto};
+    return {
+        ok: r.ok, status: r.status, text: r.text, json, proto,
+        request: requestSnapshot(url, headers, encodedBody, ch.injectVendorKey)
+    };
+}
+
+function requestSnapshot(url, headers, body, injectVendorKey) {
+    let safeUrl;
+    try {
+        safeUrl = new URL(url);
+    } catch {
+        return {url: '<URL>', headers: {'Content-Type': 'application/json'}, body};
+    }
+    safeUrl.username = '';
+    safeUrl.password = '';
+    for (const key of new Set(safeUrl.searchParams.keys())) {
+        if (/key|token|secret|auth|signature|password/i.test(key)) safeUrl.searchParams.set(key, 'REPLACE_ME');
+    }
+    const safeHeaders = Object.fromEntries(Object.entries(headers).map(([key, value]) => {
+        if (/^authorization$/i.test(key)) return [key, /^Bearer /i.test(value) ? 'Bearer <API_KEY>' : '<CREDENTIAL>'];
+        if (/key|token|secret|cookie|credential|auth|signature|password/i.test(key)) return [key, '<CREDENTIAL>'];
+        return [key, value];
+    }));
+    const hasAuth = Object.keys(headers).some(key => /^(authorization|x-api-key)$/i.test(key));
+    if (!hasAuth && injectVendorKey !== false && vendorKeyState(url)?.ok) {
+        if (safeUrl.pathname.endsWith('/messages')) safeHeaders['x-api-key'] = '<API_KEY>';
+        else safeHeaders.Authorization = 'Bearer <API_KEY>';
+    }
+    return {url: String(safeUrl), headers: safeHeaders, body};
+}
+
+function rawUsage(response) {
+    if (response.json) return response.json.usage ?? response.json.response?.usage ?? null;
+    let usage = null;
+    for (const line of (response.text || '').split(/\r?\n/)) {
+        if (!line.startsWith('data:')) continue;
+        let event;
+        try {
+            event = JSON.parse(line.slice(5));
+        } catch {
+            continue;
+        }
+        const reported = event?.response?.usage ?? event?.message?.usage ?? event?.usage;
+        if (reported && typeof reported === 'object') usage = {...usage, ...reported};
+    }
+    return usage;
 }
 
 // 按 proto 解析响应
@@ -1123,6 +1210,89 @@ function jsonFromText(t) {
     return null;
 }
 
+function usageChecks(usage, model, proto, thinking) {
+    const checks = [];
+    const input = proto === 'openai' ? 'prompt_tokens' : 'input_tokens';
+    const output = proto === 'openai' ? 'completion_tokens' : 'output_tokens';
+    const fields = proto === 'anthropic' ? [input, output] : [input, output, 'total_tokens'];
+    const deepseekChat = proto === 'openai' && model.vendorId === 'deepseek';
+    const cachedPath = 'prompt_tokens_details.cached_tokens';
+    const hit = 'prompt_cache_hit_tokens';
+    const miss = 'prompt_cache_miss_tokens';
+    const reasoning = 'completion_tokens_details.reasoning_tokens';
+    if (deepseekChat) fields.push(cachedPath, hit, miss);
+
+    const value = path => path.split('.').reduce((node, key) => node?.[key], usage);
+    const count = path => Number.isInteger(value(path)) && value(path) >= 0;
+    const describe = path => value(path) === undefined ? '缺失' : JSON.stringify(value(path));
+    const add = (name, expected, actual, pass) => checks.push({name, expected, actual, status: pass ? 'PASS' : 'FAIL'});
+    const invalid = fields.filter(path => !count(path));
+    add('Usage 字段树完整性', fields.join(' / '), invalid.length
+        ? invalid.map(path => path + ' = ' + describe(path)).join('；')
+        : '所列字段均为非负整数', invalid.length === 0);
+
+    const equal = (left, right) => {
+        const paths = [left, ...right];
+        const expected = left + ' = ' + right.join(' + ');
+        const available = paths.every(count);
+        const actual = available
+            ? value(left) + ' vs ' + right.map(value).join(' + ') + ' = ' + right.reduce((sum, path) => sum + value(path), 0)
+            : paths.map(path => path + ' = ' + describe(path)).join('；');
+        add('Token 恒等式', expected, actual, available && value(left) === right.reduce((sum, path) => sum + value(path), 0));
+    };
+    if (proto !== 'anthropic') equal('total_tokens', [input, output]);
+    if (deepseekChat) {
+        equal(input, [hit, miss]);
+        equal(cachedPath, [hit]);
+        if (thinking) add('思考 Token 统计', reasoning + ' > 0', describe(reasoning), count(reasoning) && value(reasoning) > 0);
+    }
+    return checks;
+}
+
+function usageVerdict(checks) {
+    const failures = checks.filter(check => check.status === 'FAIL').length;
+    const inconclusive = checks.some(check => check.status === 'INCONCLUSIVE');
+    return {
+        status: failures ? 'FAIL' : inconclusive ? 'INCONCLUSIVE' : 'PASS',
+        note: checks.length + ' 项检查，' + failures + ' 项不一致'
+    };
+}
+
+function compareUsageWithVendor(run) {
+    const result = run.results.find(row => row.case.id === 'spec_usage_structure');
+    if (!result) return;
+    const paths = (object, prefix = '') => Object.entries(object).flatMap(([name, value]) => {
+        const path = prefix + name;
+        const entry = [path, value === null ? 'null' : Array.isArray(value) ? 'array' : typeof value];
+        return value && !Array.isArray(value) && typeof value === 'object'
+            ? [entry, ...paths(value, path + '.')] : [entry];
+    });
+    result.perChannel.forEach(sample => {
+        if (sample.ch.kind !== 'starflow' || !sample.out?.usageChecks) return;
+        const usage = sample.out.rounds[0].usage;
+        const vendor = result.perChannel.find(other => other.ch.kind === 'vendor'
+            && other.ch.model.id === sample.ch.model.id && other.ch.proto === sample.ch.proto
+            && other.out?.usageChecks && other.out.rounds[0].usage != null);
+        const expected = '字段路径和类型与同模型、同协议的原厂响应一致';
+        let check = {name: '原厂实测结构对比', expected, actual: '缺少同模型、同协议的原厂 Usage 样本', status: 'INCONCLUSIVE'};
+        if (vendor && usage && typeof usage === 'object') {
+            const baseline = new Map(paths(vendor.out.rounds[0].usage));
+            const actual = new Map(paths(usage));
+            const differences = [];
+            baseline.forEach((type, path) => {
+                if (!actual.has(path)) differences.push('缺失 ' + path);
+                else if (actual.get(path) !== type) differences.push(path + ' 类型 ' + type + ' → ' + actual.get(path));
+            });
+            actual.forEach((type, path) => {
+                if (!baseline.has(path)) differences.push('多出 ' + path);
+            });
+            check = {...check, actual: differences.join('；') || '字段路径和类型一致', status: differences.length ? 'FAIL' : 'PASS'};
+        }
+        sample.out.usageChecks.push(check);
+        Object.assign(sample, usageVerdict(sample.out.usageChecks));
+    });
+}
+
 async function realJudge(m, ch, c, profile) {
     const b = bl(m);
     const id = c.id;
@@ -1131,8 +1301,10 @@ async function realJudge(m, ch, c, profile) {
     const v = m ? m.vendor : '';
     const notpubTemp = !b.temp || b.temp.min === "NOT_PUBLISHED";
     let lastCall = null;
+    const rounds = [];
     const callCase = async (channel, body, noThink) => {
         lastCall = await callAPI(channel, body, noThink);
+        rounds.push({request: lastCall.request, http: lastCall.status, usage: rawUsage(lastCall)});
         return lastCall;
     };
     const mk = (res) => {
@@ -1141,6 +1313,7 @@ async function realJudge(m, ch, c, profile) {
         const out = lc ? {
             http: lc.status,
             usage: pickUsage(lc.json, p),
+            rounds,
             content: String(pickContent(lc.json, p) || '').slice(0, 400),
             reasoning: String(pickReasoning(lc.json, p) || '').slice(0, 400),
             toolCalls: pickToolCalls(lc.json, p),
@@ -1545,6 +1718,20 @@ async function realJudge(m, ch, c, profile) {
             status: "PASS", note: "空Key→" + r1.status + " 错Key→" + r2.status + " (脱敏需后端日志验证)"
         } : {status: "FAIL", note: "空Key→" + r1.status + " 错Key→" + r2.status});
     }
+    if (id === "spec_usage_structure") {
+        const thinking = isReasoningModel(m);
+        const r = await callCase({...ch, thinkMode: 'on'}, {
+            model: modelId,
+            messages: [{role: 'user', content: '先推理再回答：从 1 到 30 的整数中，有多少个既不是 2 的倍数也不是 3 的倍数？用两句话说明。'}],
+            max_tokens: 2000,
+            stream: false
+        }, false);
+        if (!r.ok) return mk(failRes(r, 'Usage 样本请求失败'));
+        const checks = usageChecks(rounds[0].usage, m, proto, thinking);
+        const result = mk(usageVerdict(checks));
+        result.out.usageChecks = checks;
+        return result;
+    }
     if (id === "obs_usage_and_status_fields") {
         return mk({status: 'SKIP', note: '需平台观测接口,前端不可测'});
     }
@@ -1629,7 +1816,7 @@ async function realRun() {
             ? (typeof m.api_base === 'string' ? [m.api_base] : Object.values(m.api_base))
             : [];
         const base = c.kind === 'starflow' ? c.base : resolveBase(m, c.proto, c.base, allBases);
-        return {model: m, modelId: c.modelId || m.id, base, key: c.key, headers: c.headers, proto: c.proto, kind: c.kind};
+        return {model: m, modelId: c.modelId || m.id, base, key: c.key, headers: c.headers, proto: c.proto, kind: c.kind, name: c.name};
     });
     const run = {
         run_id: "real_" + Date.now(),
@@ -1681,7 +1868,9 @@ async function realRun() {
         });
         await runPool(tasks, 3);
     }
+    compareUsageWithVendor(run);
     run.running = false;
+    tick();
     $("#launchBtn").textContent = "启动验收";
     saveRuns();
 }
@@ -1698,7 +1887,9 @@ function saveRuns() {
                     ...p, out: p.out ? {
                         http: p.out.http,
                         content: String(p.out.content || '').slice(0, 200),
-                        text: String(p.out.text || '').slice(0, 200)
+                        text: String(p.out.text || '').slice(0, 200),
+                        usageChecks: p.out.usageChecks,
+                        rounds: p.out.rounds?.map(({http, usage}) => ({http, usage}))
                     } : null
                 }))
             }))
